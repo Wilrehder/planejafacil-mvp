@@ -6,6 +6,7 @@ import {
   calculateBusinessSlaDeadline,
   isRankingVisibleToSeller,
 } from '../lib/teamService';
+import { buildBirthdayWhatsAppUrl } from '../lib/calendarService';
 
 describe('PLANEJAFÁCIL — Gestão Comercial, Fila da Vez, SLA (09h-17h), Metas e Comissões', () => {
   it('1. Saudação automática por horário (Bom dia / Boa tarde / Boa noite)', () => {
@@ -80,4 +81,22 @@ describe('PLANEJAFÁCIL — Gestão Comercial, Fila da Vez, SLA (09h-17h), Metas
     expect(data).toBeDefined();
     expect(data.found).toBe(false);
   });
+
+  it('10. Gerador de link de aniversário no WhatsApp monta URL válida com nome e loja', () => {
+    const url = buildBirthdayWhatsAppUrl('(11) 98888-7777', 'Ana Clara Silva', 'Smart House Suzano');
+    expect(url).toContain('https://wa.me/5511988887777?text=');
+    expect(decodeURIComponent(url)).toContain('Ana');
+    expect(decodeURIComponent(url)).toContain('Smart House Suzano');
+  });
+
+  it('11. RPC get_store_calendar_feed responde sem ambiguidade PGRST203 no PostgREST', async () => {
+    const { supabase } = await import('../lib/supabase');
+    const { error } = await supabase.rpc('get_store_calendar_feed', {
+      p_tenant_id: 'a8596096-d97e-4248-a7b8-5f6f9de0cb10',
+      p_month: '2026-11',
+    });
+    expect(error?.code).not.toBe('PGRST203');
+    expect(error).toBeNull();
+  });
 });
+

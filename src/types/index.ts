@@ -58,7 +58,7 @@ export interface SimulatorState {
 }
 
 export type AdminTab = 'finance' | 'routing' | 'stores' | 'radar' | 'settings';
-export type MerchantTab = 'dashboard' | 'leads' | 'erp' | 'analytics' | 'settings' | 'meta' | 'moveis_convencionais';
+export type MerchantTab = 'dashboard' | 'leads' | 'erp' | 'agenda' | 'analytics' | 'settings' | 'meta' | 'moveis_convencionais';
 export type LeadStatus = 'novo' | 'em_atendimento' | 'orcado' | 'em_acompanhamento' | 'convertido' | 'perdido';
 
 export type OrderStage = 'formalizacao_contratual' | 'medicao' | 'projeto_aprovacao' | 'producao' | 'montagem' | 'entrega_aceite' | 'concluido';

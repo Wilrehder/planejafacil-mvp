@@ -32,7 +32,6 @@ import {
   CATEGORY_LABELS,
 } from '../../lib/expenseService';
 import { SalesPerformancePanel } from './SalesPerformancePanel';
-import { PayablesCalendarPanel } from './PayablesCalendarPanel';
 
 interface MerchantAnalyticsProps {
   storeId?: string;
@@ -247,14 +246,6 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
         onMonthChange={setSelectedMonth}
         userId={currentUser?.userId}
         userRole={userRole}
-      />
-
-      {/* Calendário de Contas a Pagar & Custos Fixos */}
-      <PayablesCalendarPanel
-        month={selectedMonth}
-        expenses={expenses}
-        onRefresh={loadData}
-        onAddNew={() => setIsExpenseModalOpen(true)}
       />
 
       {/* CARDS PRINCIPAIS: CONFRONTO FATURAMENTO VS CUSTO */}

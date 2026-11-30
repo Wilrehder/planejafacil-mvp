@@ -21,6 +21,7 @@ import {
   STORE_ROLE_LABELS,
   listStoreTeamMembers,
   upsertStoreTeamMember,
+  updateTeamMemberBirthDate,
   saveStoreLeadQueue,
   fetchStoreActivityLogs,
   fetchStoreSalesPerformance,
@@ -66,6 +67,7 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
   const [tempPassword, setTempPassword] = useState('');
   const [monthlyGoal, setMonthlyGoal] = useState('150000');
   const [commissionPct, setCommissionPct] = useState('5');
+  const [birthDate, setBirthDate] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -130,6 +132,7 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
     setTempPassword('PlanejaFacil2026!');
     setMonthlyGoal('150000');
     setCommissionPct('5');
+    setBirthDate('');
     setIsActive(true);
     setIsFormOpen(true);
   };
@@ -143,6 +146,7 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
     setTempPassword('');
     setMonthlyGoal(String(m.monthlyGoal || 0));
     setCommissionPct(String(m.commissionPct || 0));
+    setBirthDate(m.birthDate || '');
     setIsActive(m.isActive);
     setIsFormOpen(true);
   };
@@ -167,6 +171,10 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
       if (!res.success) {
         showFeedback('error', res.error || 'Erro ao salvar colaborador.');
       } else {
+        const savedUid = res.userId || editingMember?.userId;
+        if (savedUid && birthDate !== undefined) {
+          await updateTeamMemberBirthDate(savedUid, birthDate || null);
+        }
         setIsFormOpen(false);
         showFeedback('success', editingMember ? 'Colaborador atualizado.' : 'Colaborador cadastrado com sucesso.');
         await loadData();
@@ -654,6 +662,16 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
                 </div>
               )}
 
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Data de Nascimento (Aniversário na Agenda)</label>
+                <input
+                  type="date"
+                  value={birthDate}
+                  onChange={(e) => setBirthDate(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 font-semibold"
+                />
+              </div>
+
               {editingMember && (
                 <label className="flex items-center gap-2 text-xs font-bold text-slate-700 pt-1 cursor-pointer">
                   <input
@@ -690,3 +708,4 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
     </div>
   );
 };
+

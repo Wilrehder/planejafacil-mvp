@@ -7,6 +7,7 @@ export interface StoreTeamMember {
   fullName: string;
   email: string;
   cpf?: string | null;
+  birthDate?: string | null;
   role: StoreRole | string;
   isActive: boolean;
   monthlyGoal: number;
@@ -241,6 +242,22 @@ export async function upsertStoreTeamMember(params: {
   }
 }
 
+export async function updateTeamMemberBirthDate(
+  userId: string,
+  birthDate?: string | null
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('store_update_member_birth_date', {
+      p_user_id: userId,
+      p_birth_date: birthDate || null,
+    });
+    if (error) throw error;
+    return { success: !!data?.success, error: data?.error };
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
+}
+
 export async function saveStoreLeadQueue(tenantId: string, userIds: string[]): Promise<{ success: boolean; error?: string }> {
   try {
     const { data, error } = await supabase.rpc('store_save_lead_queue', {
@@ -377,3 +394,4 @@ export async function saveStoreQueueAndRankingSettings(
     return { success: false, error: err.message };
   }
 }
+

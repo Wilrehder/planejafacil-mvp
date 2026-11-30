@@ -31,6 +31,7 @@ import { SignContractModal } from './SignContractModal';
 import { StoreContractModal } from '../admin/StoreContractModal';
 import { ConventionalFurnitureView } from './ConventionalFurnitureView';
 import { MerchantSettingsView } from './MerchantSettingsView';
+import { MerchantCalendarView } from './MerchantCalendarView';
 import { Wrench, Activity, Users, Package, BarChart2, CreditCard, Share2, FileText, SlidersHorizontal } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { switchDevelopmentStoreSession } from '../../lib/authService';
@@ -431,7 +432,7 @@ export const MerchantDashboard: React.FC = () => {
               setIsMoreMenuOpen(false);
             }}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              merchantTab === 'dashboard' || (!['erp', 'analytics', 'meta', 'moveis_convencionais', 'settings'].includes(merchantTab))
+              merchantTab === 'dashboard' || (!['erp', 'agenda', 'analytics', 'meta', 'moveis_convencionais', 'settings'].includes(merchantTab))
                 ? 'bg-slate-900 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
@@ -454,6 +455,22 @@ export const MerchantDashboard: React.FC = () => {
           >
             <Package className="w-3.5 h-3.5 text-emerald-500" />
             <span>ERP</span>
+          </button>
+
+          {/* 3. AGENDA */}
+          <button
+            onClick={() => {
+              setMerchantTab('agenda');
+              setIsMoreMenuOpen(false);
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
+              merchantTab === 'agenda'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5 text-sky-500" />
+            <span>Agenda</span>
           </button>
 
           {/* 3. MÓVEIS CONVENCIONAIS */}
@@ -661,6 +678,17 @@ export const MerchantDashboard: React.FC = () => {
         />
       ) : merchantTab === 'erp' ? (
         <MerchantERP merchantPlan={activePlan} storeId={selectedStoreId} />
+      ) : merchantTab === 'agenda' ? (
+        <MerchantCalendarView
+          tenantId={
+            selectedStoreId === 'all'
+              ? (currentUser?.tenantId || currentStore.id)
+              : (STORE_ID_TO_TENANT_UUID[selectedStoreId] || selectedStoreId || currentStore.id)
+          }
+          storeName={currentStore.name}
+          userId={currentUser?.userId}
+          userRole={currentUser?.role || 'store_owner'}
+        />
       ) : merchantTab === 'analytics' ? (
         (isProPlan || currentUser?.role === 'store_operator' || currentUser?.role === 'store_manager') ? <MerchantAnalytics storeId={selectedStoreId === 'all' ? 'all' : (currentUser?.tenantId || currentStore.id)} /> : (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-3xl mx-auto my-8 shadow-sm">
