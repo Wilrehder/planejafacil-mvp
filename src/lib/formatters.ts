@@ -109,3 +109,11 @@ export const isValidCpfOrCnpj = (val: string): boolean => {
   return d.length === 11 || d.length === 14;
 };
 
+export const formatCurrency = (val: number): string => {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    maximumFractionDigits: 2,
+  }).format(Number(val) || 0);
+};
+

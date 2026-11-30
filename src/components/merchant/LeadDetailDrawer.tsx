@@ -54,6 +54,13 @@ import { PromobViewerModal } from './PromobViewerModal';
 import { CustomerContractModal } from './CustomerContractModal';
 import { updateLeadConventionalItems } from '../../lib/conventionalFurnitureService';
 import { formatBusinessDays } from '../../lib/customerContractService';
+import {
+  listStoreTeamMembers,
+  reassignLeadToSeller,
+  LOSS_REASON_PRESETS,
+  FOLLOW_UP_REASON_PRESETS,
+  StoreTeamMember,
+} from '../../lib/teamService';
 
 interface LeadDetailDrawerProps {
   onLeadUpdated?: () => void;
@@ -61,12 +68,16 @@ interface LeadDetailDrawerProps {
 
 export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdated }) => {
   const { currentUser, selectedLeadForDetail, setSelectedLeadForDetail, updateLead, updateLeadStatus } = useApp();
-  const isManagerOrOwner = currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
-  const isOwner = isManagerOrOwner;
+  const isOwner = currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
+  const isManagerOrOwner = isOwner || currentUser?.role === 'store_manager';
   const [newCommentText, setNewCommentText] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [recommendationNotice, setRecommendationNotice] = useState<string | null>(null);
+  const [teamMembers, setTeamMembers] = useState<StoreTeamMember[]>([]);
+  const [isReassigning, setIsReassigning] = useState(false);
+  const [pendingReasonStage, setPendingReasonStage] = useState<'perdido' | 'em_acompanhamento' | null>(null);
+  const [stageReasonText, setStageReasonText] = useState('');
 
   // Estados dos Dados Cadastrais do Cliente (Ficha Completa)
   const [isEditingRegistration, setIsEditingRegistration] = useState(false);
@@ -113,6 +124,8 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
       setRegDesiredDays(extractedDays || rawDeadline);
       setIsEditingRegistration(false);
       setRegistrationMessage(null);
+      setPendingReasonStage(null);
+      setStageReasonText('');
     }
   }, [
     selectedLeadForDetail?.id, 
@@ -127,6 +140,17 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
     selectedLeadForDetail?.installationAddress, 
     selectedLeadForDetail?.desiredDeadline
   ]);
+
+  useEffect(() => {
+    const tId = currentUser?.tenantId || (selectedLeadForDetail ? (STORE_ID_TO_TENANT_UUID[selectedLeadForDetail.assignedStoreId] || selectedLeadForDetail.assignedStoreId) : '');
+    if (isManagerOrOwner && selectedLeadForDetail && tId) {
+      listStoreTeamMembers(tId).then((res) => {
+        if (res.success) {
+          setTeamMembers(res.members.filter((m) => m.isActive && ['store_operator', 'store_manager', 'store_owner'].includes(m.role)));
+        }
+      });
+    }
+  }, [selectedLeadForDetail?.id, isManagerOrOwner, currentUser?.tenantId]);
 
   if (!selectedLeadForDetail) return null;
 
@@ -384,9 +408,15 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
     setPendingPromob(null);
   };
 
-  const handleStageChangeAttempt = async (targetStatus: LeadStatus) => {
+  const handleStageChangeAttempt = async (targetStatus: LeadStatus, explicitReason?: string) => {
     setValidationError(null);
     setRecommendationNotice(null);
+
+    if ((targetStatus === 'perdido' || targetStatus === 'em_acompanhamento') && explicitReason === undefined) {
+      setPendingReasonStage(targetStatus);
+      setStageReasonText(lead.lossReason || '');
+      return;
+    }
 
     // Regra Rígida: Só pode passar para 'orcado' se tiver documento Promob ou proposta anexada
     if (targetStatus === 'orcado' && !lead.attachmentName) {
@@ -395,11 +425,13 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
     }
 
     try {
-      const res = await updateLeadStageOnServer(assignmentId, targetStatus);
+      const res = await updateLeadStageOnServer(assignmentId, targetStatus, explicitReason);
       if (!res.success) {
         setValidationError(res.error || 'Erro ao alterar etapa.');
         return;
       }
+      setPendingReasonStage(null);
+      setStageReasonText('');
 
       if (targetStatus === 'convertido') {
         const orderFinalValue = lead.commercialProposal?.finalOrderTotal || lead.estimatedMax || Math.round(((lead.estimatedMin || 15000) + (lead.estimatedMax || 25000)) / 2);
@@ -549,6 +581,7 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
                 { id: 'novo', label: 'Novo' },
                 { id: 'em_atendimento', label: 'Em Atendimento' },
                 { id: 'orcado', label: 'Orçado' },
+                { id: 'em_acompanhamento', label: 'Acompanhamento' },
                 { id: 'convertido', label: 'Fechado' },
                 { id: 'perdido', label: 'Perdido' },
               ].map((stg) => (
@@ -566,6 +599,96 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
               ))}
             </div>
           </div>
+
+          {/* Motivo rápido ao mover para Em Acompanhamento ou Perdido */}
+          {pendingReasonStage && (
+            <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-3">
+              <div className="text-xs font-black text-slate-800">
+                {pendingReasonStage === 'em_acompanhamento' ? 'Motivo do Acompanhamento' : 'Motivo da Perda'}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(pendingReasonStage === 'em_acompanhamento' ? FOLLOW_UP_REASON_PRESETS : LOSS_REASON_PRESETS).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setStageReasonText(preset)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                      stageReasonText === preset
+                        ? 'bg-[#1B2B48] text-white border-[#1B2B48]'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={stageReasonText}
+                  onChange={(e) => setStageReasonText(e.target.value)}
+                  placeholder="Detalhe opcional..."
+                  className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleStageChangeAttempt(pendingReasonStage, stageReasonText || 'Não informado')}
+                  className="px-4 py-2 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white text-xs font-bold"
+                >
+                  Confirmar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingReasonStage(null)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-500"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Responsável pelo Lead (Transferência Manual para Dono/Gerente) */}
+          {isManagerOrOwner && teamMembers.length > 0 && (
+            <div className="px-4 py-3 bg-white rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-600">
+                Vendedor Responsável: <strong className="text-slate-900">{lead.assignedUserName || 'Não atribuído'}</strong>
+              </span>
+              <select
+                disabled={isReassigning}
+                value={lead.assignedUserId || ''}
+                onChange={async (e) => {
+                  const targetUid = e.target.value;
+                  if (!targetUid || targetUid === lead.assignedUserId) return;
+                  setIsReassigning(true);
+                  try {
+                    const res = await reassignLeadToSeller(assignmentId, targetUid, 'Distribuição manual pelo gestor');
+                    if (res.success) {
+                      setSelectedLeadForDetail({
+                        ...lead,
+                        assignedUserId: targetUid,
+                        assignedUserName: res.assignedUserName,
+                      });
+                      setRecommendationNotice(`Lead transferido para ${res.assignedUserName}.`);
+                      onLeadUpdated?.();
+                    } else {
+                      setValidationError(res.error || 'Não foi possível transferir o lead.');
+                    }
+                  } finally {
+                    setIsReassigning(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
+              >
+                <option value="">Direcionar para vendedor...</option>
+                {teamMembers.map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Input oculto para upload de arquivos */}
           <input 

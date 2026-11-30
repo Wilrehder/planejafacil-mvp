@@ -59,7 +59,7 @@ export interface SimulatorState {
 
 export type AdminTab = 'finance' | 'routing' | 'stores' | 'radar' | 'settings';
 export type MerchantTab = 'dashboard' | 'leads' | 'erp' | 'analytics' | 'settings' | 'meta' | 'moveis_convencionais';
-export type LeadStatus = 'novo' | 'em_atendimento' | 'orcado' | 'convertido' | 'perdido';
+export type LeadStatus = 'novo' | 'em_atendimento' | 'orcado' | 'em_acompanhamento' | 'convertido' | 'perdido';
 
 export type OrderStage = 'formalizacao_contratual' | 'medicao' | 'projeto_aprovacao' | 'producao' | 'montagem' | 'entrega_aceite' | 'concluido';
 
@@ -98,6 +98,7 @@ export interface StoreOrder {
   leadId: string;
   tenantId?: string;
   assignmentId?: string;
+  sellerUserId?: string;
   clientName: string;
   phone: string;
   clientCpf?: string;
@@ -293,6 +294,13 @@ export interface Lead {
   orderId?: string;
   orderNumber?: string;
   orderDocuments?: OrderDocumentItem[];
+  assignedUserId?: string;
+  assignedUserName?: string;
+  assignedUserAt?: string;
+  firstContactAt?: string;
+  slaExpiresAt?: string;
+  reassignmentCount?: number;
+  followUpNotes?: string;
   estimatedMin: number;
   estimatedMax: number;
   assignedStoreId: string;
@@ -655,7 +663,7 @@ export interface AdminBillingHubData {
   stores: StoreBillingCycle[];
 }
 
-export type StoreUserRole = 'store_owner' | 'store_operator' | 'store_assembler';
+export type StoreUserRole = 'store_owner' | 'store_manager' | 'store_operator' | 'store_assembler';
 
 export interface PlanModulesConfig {
   crm: boolean;

@@ -178,7 +178,13 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
       case 'store_owner':
         return (
           <span className="px-2.5 py-1 rounded-full text-xs font-black uppercase bg-purple-100 text-purple-800 border border-purple-200 flex items-center gap-1.5">
-            <User className="w-3.5 h-3.5 text-purple-600" /> Gerente / Dono
+            <User className="w-3.5 h-3.5 text-purple-600" /> Dono da Loja
+          </span>
+        );
+      case 'store_manager':
+        return (
+          <span className="px-2.5 py-1 rounded-full text-xs font-black uppercase bg-indigo-100 text-indigo-800 border border-indigo-200 flex items-center gap-1.5">
+            <User className="w-3.5 h-3.5 text-indigo-600" /> Gerente
           </span>
         );
       case 'store_assembler':
@@ -444,8 +450,9 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
                       onChange={(e) => setNewRole(e.target.value as StoreUserRole)}
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
-                      <option value="store_owner">👑 Gerente / Dono da Loja (Acesso Total)</option>
-                      <option value="store_operator">💼 Vendedor (CRM de Leads e Propostas)</option>
+                      <option value="store_owner">👑 Dono da Loja (Acesso Total)</option>
+                      <option value="store_manager">📋 Gerente (Equipe, Contratos e Fila)</option>
+                      <option value="store_operator">💼 Vendedor (Seus Leads e Metas)</option>
                       <option value="store_assembler">🛠️ Montador (Interface Mobile ERP)</option>
                     </select>
                   </div>
@@ -485,9 +492,10 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
                       onChange={(e) => setNewRole(e.target.value as StoreUserRole)}
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
-                      <option value="store_owner">👑 Gerente / Dono da Loja (Acesso Total irrestrito)</option>
-                      <option value="store_operator">💼 Vendedor (CRM de Leads, Propostas e Clientes)</option>
-                      <option value="store_assembler">🛠️ Montador (Interface Mobile ERP, Fotos & Waze)</option>
+                      <option value="store_owner">👑 Dono da Loja (Acesso Total)</option>
+                      <option value="store_manager">📋 Gerente (Equipe, Contratos e Fila)</option>
+                      <option value="store_operator">💼 Vendedor (Seus Leads e Metas)</option>
+                      <option value="store_assembler">🛠️ Montador (Interface Mobile ERP)</option>
                     </select>
                   </div>
 

@@ -37,6 +37,7 @@ import {
   DEFAULT_CONTRACT_CLAUSES
 } from '../../lib/customerContractService';
 import { StoreContractTemplate, ContractClause } from '../../types';
+import { MerchantTeamSection } from './MerchantTeamSection';
 
 interface MerchantSettingsViewProps {
   tenantId: string;
@@ -44,7 +45,7 @@ interface MerchantSettingsViewProps {
 
 export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tenantId }) => {
   const { currentUser } = useApp();
-  const isOwnerOrManager = !currentUser?.role || currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
+  const isOwnerOrManager = !currentUser?.role || ['store_owner', 'store_manager', 'platform_admin'].includes(currentUser.role);
 
   // Configurações da Maquininha e Desconto Comercial
   const [commercialSettings, setCommercialSettings] = useState<StoreCommercialSettings>({
@@ -262,6 +263,14 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
           {feedback.type === 'success' ? <Check className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-rose-400" />}
           <span>{feedback.text}</span>
         </div>
+      )}
+
+      {/* Equipe, CPF, Fila da Vez e Auditoria */}
+      {isOwnerOrManager && (
+        <MerchantTeamSection
+          tenantId={tenantId}
+          userRole={currentUser?.role || 'store_owner'}
+        />
       )}
 
       {/* Top Banner Clean */}

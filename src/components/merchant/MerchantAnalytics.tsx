@@ -31,6 +31,8 @@ import {
   StoreCommercialSettings,
   CATEGORY_LABELS,
 } from '../../lib/expenseService';
+import { SalesPerformancePanel } from './SalesPerformancePanel';
+import { PayablesCalendarPanel } from './PayablesCalendarPanel';
 
 interface MerchantAnalyticsProps {
   storeId?: string;
@@ -180,6 +182,24 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
     }).format(val);
   };
 
+  const userRole = currentUser?.role || 'store_owner';
+  const isOwnerFinancialView = userRole === 'store_owner' || userRole === 'platform_admin';
+
+  // Vendedores e Gerentes veem apenas o painel de desempenho, metas, comissões e relatório mensal (sem DRE/custos confidenciais do Dono)
+  if (!isOwnerFinancialView) {
+    return (
+      <div className="space-y-6 text-left">
+        <SalesPerformancePanel
+          tenantId={activeTenantId}
+          month={selectedMonth}
+          onMonthChange={setSelectedMonth}
+          userId={currentUser?.userId}
+          userRole={userRole}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 animate-in fade-in zoom-in-95 duration-300 text-left">
       {/* HEADER DO DASHBOARD */}
@@ -219,6 +239,23 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
           <span>{actionSuccess}</span>
         </div>
       )}
+
+      {/* Ranking da Equipe, Comissões e Relatório Mensal de Reunião */}
+      <SalesPerformancePanel
+        tenantId={activeTenantId}
+        month={selectedMonth}
+        onMonthChange={setSelectedMonth}
+        userId={currentUser?.userId}
+        userRole={userRole}
+      />
+
+      {/* Calendário de Contas a Pagar & Custos Fixos */}
+      <PayablesCalendarPanel
+        month={selectedMonth}
+        expenses={expenses}
+        onRefresh={loadData}
+        onAddNew={() => setIsExpenseModalOpen(true)}
+      />
 
       {/* CARDS PRINCIPAIS: CONFRONTO FATURAMENTO VS CUSTO */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

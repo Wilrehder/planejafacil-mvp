@@ -101,6 +101,13 @@ export async function fetchStoreLeads(storeIdOrTenantUuid: string): Promise<{
       orderDocuments: raw.orderDocuments || [],
       environmentsData: raw.environmentsData || [],
       notesList: raw.notesList || [],
+      assignedUserId: raw.assignedUserId || undefined,
+      assignedUserName: raw.assignedUserName || undefined,
+      assignedUserAt: raw.assignedUserAt || undefined,
+      firstContactAt: raw.firstContactAt || undefined,
+      slaExpiresAt: raw.slaExpiresAt || undefined,
+      reassignmentCount: Number(raw.reassignmentCount) || 0,
+      followUpNotes: raw.followUpNotes || undefined,
     }));
 
     return {

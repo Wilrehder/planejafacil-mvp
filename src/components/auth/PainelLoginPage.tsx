@@ -43,7 +43,7 @@ export const PainelLoginPage: React.FC<PainelLoginPageProps> = ({ onSuccess }) =
     } catch (err: any) {
       console.error('[PainelLoginPage] Erro de autenticação:', err);
       if (err.message?.includes('Invalid login credentials')) {
-        setErrorMessage('E-mail ou senha incorretos. Verifique suas credenciais.');
+        setErrorMessage('E-mail/CPF ou senha incorretos. Verifique suas credenciais.');
       } else if (err.message?.includes('Email not confirmed')) {
         setErrorMessage('E-mail pendente de confirmação.');
       } else {
@@ -116,15 +116,15 @@ export const PainelLoginPage: React.FC<PainelLoginPageProps> = ({ onSuccess }) =
           <form onSubmit={handleLoginSubmit} className="space-y-4 text-left">
             <div>
               <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-1.5">
-                E-mail Corporativo
+                E-mail ou CPF
               </label>
               <div className="relative">
                 <input
-                  type="email"
+                  type="text"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="seu.email@loja.com.br"
+                  placeholder="seu.email@loja.com.br ou 000.000.000-00"
                   className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#439346] focus:ring-2 focus:ring-[#439346]/20 transition-all"
                 />
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />

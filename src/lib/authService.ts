@@ -4,9 +4,10 @@ import { STORE_ID_TO_TENANT_UUID, TENANT_UUID_TO_STORE_ID } from './crmService';
 export interface AuthenticatedUserContext {
   userId: string;
   email: string;
+  cpf?: string;
   tenantId: string | null;
   storeId: string;
-  role: 'platform_admin' | 'store_owner' | 'store_operator' | 'store_assembler' | 'consumer';
+  role: 'platform_admin' | 'store_owner' | 'store_manager' | 'store_operator' | 'store_assembler' | 'consumer';
   fullName: string;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -58,7 +59,7 @@ export async function getCurrentUserContext(): Promise<AuthenticatedUserContext 
   // Obter perfil oficial na tabela public.users
   const { data: profile } = await supabase
     .from('users')
-    .select('tenant_id, role, full_name, is_active, must_change_password')
+    .select('tenant_id, role, full_name, cpf, is_active, must_change_password')
     .eq('id', user.id)
     .single();
 
@@ -115,6 +116,7 @@ export async function getCurrentUserContext(): Promise<AuthenticatedUserContext 
   return {
     userId: user.id,
     email: user.email || '',
+    cpf: profile?.cpf || undefined,
     tenantId,
     storeId,
     role: resolvedRole,
@@ -125,11 +127,42 @@ export async function getCurrentUserContext(): Promise<AuthenticatedUserContext 
 }
 
 /**
- * Autentica usuário com e-mail e senha no Supabase Auth
+ * Resolve e-mail ou CPF para o e-mail de autenticação do Supabase Auth
  */
-export async function signInUser(email: string, password: string) {
+export async function resolveLoginIdentifier(identifier: string): Promise<string> {
+  const trimmed = identifier.trim();
+  if (trimmed.includes('@')) {
+    return trimmed.toLowerCase();
+  }
+
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length !== 11) {
+    throw new Error('Informe um e-mail válido ou um CPF com 11 dígitos.');
+  }
+
+  const { data, error } = await supabase.rpc('resolve_login_email_by_cpf', {
+    p_cpf: digits,
+  });
+
+  if (error) {
+    throw new Error('Não foi possível consultar o CPF no momento. Tente novamente.');
+  }
+
+  if (!data?.found || !data?.email) {
+    throw new Error(data?.error || 'CPF não encontrado. Verifique com o gerente da loja.');
+  }
+
+  return String(data.email).trim().toLowerCase();
+}
+
+/**
+ * Autentica usuário com e-mail OU CPF e senha no Supabase Auth
+ */
+export async function signInUser(identifier: string, password: string) {
+  const resolvedEmail = await resolveLoginIdentifier(identifier);
+
   const { data, error } = await supabase.auth.signInWithPassword({
-    email: email.trim().toLowerCase(),
+    email: resolvedEmail,
     password,
   });
 
@@ -251,7 +284,7 @@ export async function createStoreUser(params: {
   tenantId: string;
   email: string;
   fullName: string;
-  role?: 'store_owner' | 'store_operator' | 'store_assembler';
+  role?: 'store_owner' | 'store_manager' | 'store_operator' | 'store_assembler';
   tempPassword?: string;
   mustChangePassword?: boolean;
   allowExtra?: boolean;

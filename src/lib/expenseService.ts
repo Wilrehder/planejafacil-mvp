@@ -9,6 +9,10 @@ export interface StoreExpense {
   expense_type: 'fixo' | 'variavel';
   reference_month: string; // 'YYYY-MM'
   paid_at: string;
+  due_date?: string;
+  status?: 'pendente' | 'pago' | 'atrasado';
+  is_recurring?: boolean;
+  supplier_name?: string;
   created_at: string;
 }
 
@@ -71,7 +75,11 @@ export async function createStoreExpense(expense: Omit<StoreExpense, 'id' | 'cre
         amount: expense.amount,
         expense_type: expense.expense_type,
         reference_month: expense.reference_month,
-        paid_at: expense.paid_at || new Date().toISOString().split('T')[0],
+        paid_at: expense.paid_at || expense.due_date || new Date().toISOString().split('T')[0],
+        due_date: expense.due_date || expense.paid_at || new Date().toISOString().split('T')[0],
+        status: expense.status || 'pendente',
+        is_recurring: expense.is_recurring ?? (expense.expense_type === 'fixo'),
+        supplier_name: expense.supplier_name?.trim() || null,
       })
       .select()
       .single();
@@ -81,6 +89,27 @@ export async function createStoreExpense(expense: Omit<StoreExpense, 'id' | 'cre
   } catch (err: any) {
     console.error('Erro ao salvar despesa:', err);
     return { success: false, error: err?.message || 'Falha ao salvar despesa.' };
+  }
+}
+
+export async function toggleStoreExpenseStatus(
+  expenseId: string,
+  newStatus: 'pendente' | 'pago'
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { error } = await supabase
+      .from('store_expenses')
+      .update({
+        status: newStatus,
+        paid_at: newStatus === 'pago' ? new Date().toISOString().split('T')[0] : null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', expenseId);
+
+    if (error) throw error;
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Falha ao atualizar status da conta.' };
   }
 }
 

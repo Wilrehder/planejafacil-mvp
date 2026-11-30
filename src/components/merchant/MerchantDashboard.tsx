@@ -34,6 +34,7 @@ import { MerchantSettingsView } from './MerchantSettingsView';
 import { Wrench, Activity, Users, Package, BarChart2, CreditCard, Share2, FileText, SlidersHorizontal } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { switchDevelopmentStoreSession } from '../../lib/authService';
+import { getTimeGreeting, processExpiredLeadSlas } from '../../lib/teamService';
 
 const STORE_ID_TO_TENANT_UUID: Record<string, string> = {
   'store-mogi': 'b1010000-0000-0000-0000-000000000001',
@@ -173,6 +174,10 @@ export const MerchantDashboard: React.FC = () => {
     try {
       if (!currentUser && selectedStoreId !== 'all') {
         await switchDevelopmentStoreSession(selectedStoreId);
+      }
+
+      if (activeTenantId && activeTenantId !== 'all') {
+        await processExpiredLeadSlas(activeTenantId);
       }
 
       const res = await supabase.rpc('get_store_leads', {
@@ -392,6 +397,7 @@ export const MerchantDashboard: React.FC = () => {
   ];
 
   const RESULTS_STAGES: { id: LeadStatus; label: string; color: string; badgeColor: string }[] = [
+    { id: 'em_acompanhamento', label: 'Em Acompanhamento', color: 'border-sky-500 bg-sky-50/60', badgeColor: 'bg-sky-100 text-sky-800' },
     { id: 'convertido', label: 'Vendas Fechadas', color: 'border-emerald-500 bg-emerald-50/60', badgeColor: 'bg-emerald-100 text-emerald-800' },
     { id: 'perdido', label: 'Perdidos', color: 'border-slate-400 bg-slate-100/60', badgeColor: 'bg-slate-200 text-slate-700' },
   ];
@@ -405,8 +411,13 @@ export const MerchantDashboard: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 sm:p-8 space-y-6 font-sans">
-      
-
+      {currentUser?.fullName && (
+        <div className="flex items-center justify-between px-1">
+          <h1 className="text-lg sm:text-xl font-black text-[#1B2B48] tracking-tight">
+            {getTimeGreeting()}, {currentUser.fullName.split(' ')[0]}
+          </h1>
+        </div>
+      )}
 
       {/* SELETOR PRINCIPAL DE MÓDULO: NAVEGAÇÃO REFINADA E PROFISSIONAL */}
       <div className="bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -474,7 +485,7 @@ export const MerchantDashboard: React.FC = () => {
             }`}
           >
             <BarChart2 className="w-3.5 h-3.5 text-purple-500" />
-            <span>Analytics</span>
+            <span>{currentUser?.role === 'store_operator' ? 'Metas & Comissão' : 'Analytics'}</span>
           </button>
 
           {/* 5. META OMNI-CHANNEL (DESABILITADO PARA LOJISTA PARCEIRO) */}
@@ -651,7 +662,7 @@ export const MerchantDashboard: React.FC = () => {
       ) : merchantTab === 'erp' ? (
         <MerchantERP merchantPlan={activePlan} storeId={selectedStoreId} />
       ) : merchantTab === 'analytics' ? (
-        isProPlan ? <MerchantAnalytics storeId={selectedStoreId === 'all' ? 'all' : (currentUser?.tenantId || currentStore.id)} /> : (
+        (isProPlan || currentUser?.role === 'store_operator' || currentUser?.role === 'store_manager') ? <MerchantAnalytics storeId={selectedStoreId === 'all' ? 'all' : (currentUser?.tenantId || currentStore.id)} /> : (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-3xl mx-auto my-8 shadow-sm">
             <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-amber-200">
               <Lock className="w-8 h-8" />
@@ -813,6 +824,7 @@ export const MerchantDashboard: React.FC = () => {
               { id: 'novo', label: 'Novos' },
               { id: 'em_atendimento', label: 'Em Atendimento' },
               { id: 'orcado', label: 'Orçados' },
+              { id: 'em_acompanhamento', label: 'Acompanhamento' },
               { id: 'convertido', label: 'Vendas Fechadas' },
               { id: 'perdido', label: 'Perdidos' },
             ].map((tab) => (
@@ -884,6 +896,7 @@ export const MerchantDashboard: React.FC = () => {
                           <option value="novo">● Novo Lead</option>
                           <option value="em_atendimento">● Em Atendimento</option>
                           <option value="orcado">● Orçado</option>
+                          <option value="em_acompanhamento">● Em Acompanhamento</option>
                           <option value="convertido">● Venda Fechada</option>
                           <option value="perdido">● Perdido</option>
                         </select>
@@ -957,20 +970,20 @@ export const MerchantDashboard: React.FC = () => {
                   <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
                     kanbanView === 'resultados' ? 'bg-emerald-500/30 text-emerald-200' : 'bg-slate-100 text-slate-700'
                   }`}>
-                    {filteredLeads.filter((l) => ['convertido', 'perdido'].includes(l.status)).length}
+                    {filteredLeads.filter((l) => ['em_acompanhamento', 'convertido', 'perdido'].includes(l.status)).length}
                   </span>
                 </button>
               </div>
 
               <span className="text-[11px] text-slate-500 font-medium px-2">
                 {kanbanView === 'pipeline'
-                  ? 'Foco nas negociações ativas (Novos Leads, Em Atendimento e Orçados)'
-                  : 'Desfecho das negociações (Vendas Fechadas e Perdidos)'}
+                  ? 'Novos Leads, Em Atendimento e Orçados'
+                  : 'Em Acompanhamento, Vendas Fechadas e Perdidos'}
               </span>
             </div>
 
             {/* COLUNAS KANBAN */}
-            <div className={`grid grid-cols-1 ${kanbanView === 'pipeline' ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {currentKanbanStages.map((stage) => {
                 const stageLeads = filteredLeads.filter((l) => l.status === stage.id);
 
@@ -1042,6 +1055,7 @@ export const MerchantDashboard: React.FC = () => {
                                 <option value="novo">Mover: Novo</option>
                                 <option value="em_atendimento">Mover: Atendimento</option>
                                 <option value="orcado">Mover: Orçado</option>
+                                <option value="em_acompanhamento">Mover: Acompanhamento</option>
                                 <option value="convertido">Mover: Venda Fechada</option>
                                 <option value="perdido">Mover: Perdido</option>
                               </select>
