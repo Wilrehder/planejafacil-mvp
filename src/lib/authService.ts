@@ -191,7 +191,7 @@ export async function signOutUser(): Promise<void> {
  */
 export async function sendPasswordResetEmail(email: string): Promise<void> {
   const redirectTo = typeof window !== 'undefined'
-    ? `${window.location.origin}`
+    ? `${window.location.origin}/painel`
     : undefined;
 
   const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {

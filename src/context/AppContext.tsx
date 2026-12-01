@@ -225,6 +225,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     // Sincronizar sessão oficial
+    const isRecoveryHash =
+      typeof window !== 'undefined' &&
+      (window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery'));
+
     getCurrentUserContext().then((ctx) => {
       if (!isMounted || !ctx) return;
       setCurrentUser(ctx);
@@ -232,10 +236,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setRole('admin');
         refreshLeads();
         refreshApplications();
-      } else if (ctx.role === 'store_owner' || ctx.role === 'store_operator') {
+      } else if (['store_owner', 'store_manager', 'store_operator', 'store_assembler'].includes(ctx.role)) {
         setRole('merchant');
       }
-      if (ctx.mustChangePassword) {
+      if (ctx.mustChangePassword || isRecoveryHash) {
         setIsMustChangePasswordOpen(true);
       }
     });
@@ -247,7 +251,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setRole('consumer');
           setConsumerTab('landing');
         }
-      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+      } else if (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN' || event === 'USER_UPDATED') {
         const ctx = await getCurrentUserContext();
         if (isMounted && ctx) {
           setCurrentUser(ctx);
@@ -256,10 +260,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setRole('admin');
             refreshLeads();
             refreshApplications();
-          } else if (ctx.role === 'store_owner' || ctx.role === 'store_operator') {
+          } else if (['store_owner', 'store_manager', 'store_operator', 'store_assembler'].includes(ctx.role)) {
             setRole('merchant');
           }
-          if (ctx.mustChangePassword) {
+          if (event === 'PASSWORD_RECOVERY' || ctx.mustChangePassword) {
             setIsMustChangePasswordOpen(true);
           }
         }
@@ -280,7 +284,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAdminTab('finance');
       refreshLeads();
       refreshApplications();
-    } else if (context.role === 'store_owner' || context.role === 'store_operator') {
+    } else if (['store_owner', 'store_manager', 'store_operator', 'store_assembler'].includes(context.role)) {
       setRole('merchant');
       setMerchantTab('dashboard');
     }
