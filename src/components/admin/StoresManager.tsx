@@ -34,9 +34,11 @@ import { Store, StoreUserRole } from '../../types';
 import { STORE_ROLE_META } from '../../lib/permissions';
 import { saveStoreAndSubscription, setStoreSuspension } from '../../lib/financialService';
 import { provisionStoreAndUser, createStoreUser, fetchAllAvailableUsers, AvailableUser } from '../../lib/authService';
+import { upsertStoreTeamMember } from '../../lib/teamService';
 import { lookupCep } from '../../lib/cepService';
 import { StoreUsersModal } from './StoreUsersModal';
 import { StoreContractModal } from './StoreContractModal';
+import { StoreOnboardingMemberCard, MemberDraft, createEmptyMemberDraft } from './StoreOnboardingMemberCard';
 import { formatPhone, formatCep, formatCpfCnpj, isValidPhone, isValidCep, isValidCpfOrCnpj } from '../../lib/formatters';
 
 export const StoresManager: React.FC = () => {
@@ -77,40 +79,8 @@ export const StoresManager: React.FC = () => {
   const [availableUsers, setAvailableUsers] = useState<AvailableUser[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
 
-  interface MemberDraft {
-    mode: 'new' | 'existing';
-    existingUserId: string;
-    name: string;
-    email: string;
-    role: StoreUserRole;
-    tempPassword: string;
-  }
-
-  const [teamMembers, setTeamMembers] = useState<[MemberDraft, MemberDraft, MemberDraft]>([
-    {
-      mode: 'new',
-      existingUserId: '',
-      name: '',
-      email: '',
-      role: 'store_owner',
-      tempPassword: 'PlanejaFacil2026!',
-    },
-    {
-      mode: 'new',
-      existingUserId: '',
-      name: '',
-      email: '',
-      role: 'store_operator',
-      tempPassword: 'PlanejaFacil2026!',
-    },
-    {
-      mode: 'new',
-      existingUserId: '',
-      name: '',
-      email: '',
-      role: 'store_assembler',
-      tempPassword: 'PlanejaFacil2026!',
-    },
+  const [teamMembers, setTeamMembers] = useState<MemberDraft[]>([
+    createEmptyMemberDraft('store_owner'),
   ]);
 
   const [formStore, setFormStore] = useState({
@@ -217,30 +187,7 @@ export const StoresManager: React.FC = () => {
       mustChangePassword: true,
     });
     setTeamMembers([
-      {
-        mode: 'new',
-        existingUserId: '',
-        name: '',
-        email: '',
-        role: 'store_owner',
-        tempPassword: 'PlanejaFacil2026!',
-      },
-      {
-        mode: 'new',
-        existingUserId: '',
-        name: '',
-        email: '',
-        role: 'store_operator',
-        tempPassword: 'PlanejaFacil2026!',
-      },
-      {
-        mode: 'new',
-        existingUserId: '',
-        name: '',
-        email: '',
-        role: 'store_assembler',
-        tempPassword: 'PlanejaFacil2026!',
-      },
+      createEmptyMemberDraft('store_owner'),
     ]);
     setIsStoreModalOpen(true);
   };
@@ -388,15 +335,15 @@ export const StoresManager: React.FC = () => {
     }
 
     // Auto-preenche o Membro 1 caso ainda não tenha sido alterado
-    setTeamMembers((prev) => [
-      {
-        ...prev[0],
-        name: prev[0].name.trim() || formStore.responsibleName.trim() || formStore.name.trim(),
-        email: prev[0].email.trim() || formStore.ownerEmail.trim() || formStore.email.trim(),
-      },
-      prev[1],
-      prev[2],
-    ]);
+    setTeamMembers((prev) => {
+      const first = prev[0] || createEmptyMemberDraft('store_owner');
+      const updatedFirst: MemberDraft = {
+        ...first,
+        name: first.name.trim() || formStore.responsibleName.trim() || formStore.name.trim(),
+        email: first.email.trim() || formStore.ownerEmail.trim() || formStore.email.trim(),
+      };
+      return [updatedFirst, ...prev.slice(1)];
+    });
 
     setModalStep(2);
   };
@@ -448,13 +395,27 @@ export const StoresManager: React.FC = () => {
     // Validação de equipe quando for nova loja (Passo 2)
     if (!editingStore) {
       const owner = teamMembers[0];
-      if (!owner.name.trim()) {
-        setModalError('Informe o Nome do Responsável / Gestor da Loja (Colaborador 1).');
+      if (!owner?.name.trim()) {
+        setModalError('Informe o Nome Completo do Responsável Principal (Colaborador 1).');
         return;
       }
-      if (!owner.email.trim()) {
-        setModalError('Informe o E-mail de Login do Responsável / Gestor da Loja (Colaborador 1).');
+      if (!owner?.email.trim()) {
+        setModalError('Informe o E-mail de Login do Responsável Principal (Colaborador 1).');
         return;
+      }
+      for (let i = 1; i < teamMembers.length; i++) {
+        const m = teamMembers[i];
+        if (m.mode === 'new' && (m.name.trim() || m.email.trim() || m.cpf.trim())) {
+          if (!m.name.trim()) {
+            setModalError(`Informe o Nome Completo do Colaborador ${i + 1} (ou remova o card).`);
+            return;
+          }
+          const cpfDigits = m.cpf.replace(/\D/g, '');
+          if (!m.email.trim() && cpfDigits.length !== 11) {
+            setModalError(`Informe o E-mail ou CPF completo (11 dígitos) do Colaborador ${i + 1}.`);
+            return;
+          }
+        }
       }
     }
 
@@ -509,24 +470,58 @@ export const StoresManager: React.FC = () => {
         });
 
         const newTenantId = provRes?.tenant_id;
+        const ownerUserId = provRes?.user_id;
 
-        // Se for Plano Pro, vincula colaboradores adicionais preenchidos
-        if (formStore.plan === 'Pro' && newTenantId) {
-          const extraMembers = [teamMembers[1], teamMembers[2]];
-          for (const m of extraMembers) {
-            if (m.email.trim() && m.name.trim()) {
-              try {
+        // Salva ficha cadastral completa / CPF / metas do Responsável Principal se preenchidos
+        if (newTenantId && ownerUserId && owner.mode === 'new') {
+          try {
+            await upsertStoreTeamMember({
+              tenantId: newTenantId,
+              userId: ownerUserId,
+              fullName: owner.name.trim(),
+              cpf: owner.cpf || undefined,
+              email: owner.email.trim().toLowerCase(),
+              role: owner.role,
+              monthlyGoal: parseFloat(owner.monthlyGoal) || 0,
+              commissionPct: parseFloat(owner.commissionPct) || 0,
+              isActive: true,
+              isInLeadQueue: owner.role === 'store_operator',
+              profile: owner.profile,
+            });
+          } catch (err) {
+            console.warn('[StoresManager] Erro ao complementar ficha do responsável:', err);
+          }
+        }
+
+        // Vincula ou cria todos os colaboradores adicionais inseridos dinamicamente
+        if (newTenantId && teamMembers.length > 1) {
+          for (const m of teamMembers.slice(1)) {
+            try {
+              if (m.mode === 'existing' && m.existingUserId && m.email.trim()) {
                 await createStoreUser({
                   tenantId: newTenantId,
                   email: m.email.trim().toLowerCase(),
                   fullName: m.name.trim(),
                   role: m.role,
-                  tempPassword: m.tempPassword.trim() || 'PlanejaFacil2026!',
                   allowExtra: true,
                 });
-              } catch (err) {
-                console.warn(`[StoresManager] Erro ao cadastrar colaborador extra (${m.email}):`, err);
+              } else if (m.mode === 'new' && m.name.trim() && (m.email.trim() || m.cpf.replace(/\D/g, '').length === 11)) {
+                await upsertStoreTeamMember({
+                  tenantId: newTenantId,
+                  fullName: m.name.trim(),
+                  cpf: m.cpf || undefined,
+                  email: m.email.trim() ? m.email.trim().toLowerCase() : undefined,
+                  role: m.role,
+                  tempPassword: m.tempPassword.trim() || 'PlanejaFacil2026!',
+                  monthlyGoal: parseFloat(m.monthlyGoal) || 0,
+                  commissionPct: parseFloat(m.commissionPct) || 0,
+                  isActive: true,
+                  isInLeadQueue: m.role === 'store_operator',
+                  profile: m.profile,
+                });
               }
+            } catch (err) {
+              console.warn(`[StoresManager] Erro ao cadastrar colaborador adicional (${m.name}):`, err);
             }
           }
         }
@@ -1042,7 +1037,7 @@ export const StoresManager: React.FC = () => {
                   }`}
                 >
                   <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-[10px] font-black">2</span>
-                  <span>2. Equipe & Acessos ({formStore.plan === 'Pro' ? 'Até 3' : '1'})</span>
+                  <span>2. Equipe & Acessos (Até 10)</span>
                 </button>
               </div>
             )}
@@ -1390,393 +1385,61 @@ export const StoresManager: React.FC = () => {
                     </div>
 
                     {/* Resumo da Cota */}
-                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between text-xs font-semibold">
+                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between text-xs font-semibold gap-3">
                       <div>
                         <span className="text-slate-500 block text-[10px] uppercase font-bold">Loja:</span>
                         <span className="font-extrabold text-slate-900">{formStore.name} ({formStore.city}/{formStore.state})</span>
                       </div>
                       <div className="text-right">
-                        <span className="text-slate-500 block text-[10px] uppercase font-bold">Cota Inclusa:</span>
+                        <span className="text-slate-500 block text-[10px] uppercase font-bold">Governança de Acessos:</span>
                         <span className="font-black text-emerald-700">
-                          {formStore.plan === 'Pro' ? 'Plano Pro (Até 3 Acessos Inclusos)' : 'Plano Básico (1 Acesso Incluso)'}
+                          Até 10 acessos pela loja • Dono do App ilimitado ({teamMembers.length} na lista)
                         </span>
                       </div>
                     </div>
 
-                    {/* COLABORADOR 1: RESPONSÁVEL / GESTOR DA LOJA (OBRIGATÓRIO) */}
-                    <div className="p-5 rounded-2xl border-2 border-purple-200 bg-purple-50/30 space-y-3.5 text-left">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-purple-100 pb-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-full bg-purple-600 text-white font-black text-xs flex items-center justify-center">1</span>
-                          <div>
-                            <h4 className="text-xs font-black uppercase text-purple-950">Responsável / Gestor Principal da Loja *</h4>
-                            <span className="text-[10px] text-purple-700 font-semibold">Acesso total ao painel da loja (Administrador / Dono)</span>
-                          </div>
-                        </div>
-
-                        {/* Switch Novo x Existente */}
-                        <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-purple-200 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                              updated[0] = { ...updated[0], mode: 'new', existingUserId: '' };
-                              setTeamMembers(updated);
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                              teamMembers[0].mode === 'new'
-                                ? 'bg-purple-600 text-white shadow-sm'
-                                : 'text-purple-800 hover:text-purple-950'
-                            }`}
-                          >
-                            + Novo Usuário
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                              updated[0] = { ...updated[0], mode: 'existing' };
-                              setTeamMembers(updated);
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                              teamMembers[0].mode === 'existing'
-                                ? 'bg-purple-600 text-white shadow-sm'
-                                : 'text-purple-800 hover:text-purple-950'
-                            }`}
-                          >
-                            🔍 Vincular Existente
-                          </button>
-                        </div>
-                      </div>
-
-                      {teamMembers[0].mode === 'existing' ? (
-                        <div className="space-y-2">
-                          <label className="block text-[11px] font-bold text-slate-700 uppercase">
-                            Selecione o Usuário Cadastrado no Banco de Dados *
-                          </label>
-                          <select
-                            value={teamMembers[0].existingUserId}
-                            onChange={(e) => {
-                              const selectedId = e.target.value;
-                              const found = availableUsers.find((u) => u.id === selectedId);
-                              const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                              if (found) {
-                                updated[0] = {
-                                  ...updated[0],
-                                  existingUserId: found.id,
-                                  email: found.email,
-                                  name: found.fullName,
-                                };
-                              } else {
-                                updated[0] = {
-                                  ...updated[0],
-                                  existingUserId: '',
-                                  email: '',
-                                  name: '',
-                                };
-                              }
-                              setTeamMembers(updated);
-                            }}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-purple-600"
-                          >
-                            <option value="">-- Selecione um usuário cadastrado --</option>
-                            {availableUsers.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.fullName} ({u.email}) — {u.role === 'platform_admin' ? '🛡️ Dono do SaaS' : (STORE_ROLE_META[u.role as StoreUserRole]?.label || u.role)}
-                              </option>
-                            ))}
-                          </select>
-
-                          {teamMembers[0].existingUserId && (
-                            <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900 flex items-center gap-2">
-                              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                              <span>
-                                Usuário vinculado! A senha atual de <strong>{teamMembers[0].email}</strong> permanecerá a mesma.
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">Nome Completo *</label>
-                              <input
-                                type="text"
-                                required
-                                value={teamMembers[0].name}
-                                onChange={(e) => {
-                                  const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                  updated[0].name = e.target.value;
-                                  setTeamMembers(updated);
-                                }}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-purple-600 bg-white"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">E-mail de Login *</label>
-                              <input
-                                type="email"
-                                required
-                                value={teamMembers[0].email}
-                                onChange={(e) => {
-                                  const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                  updated[0].email = e.target.value;
-                                  setTeamMembers(updated);
-                                }}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-purple-600 bg-white"
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">Senha Inicial Provisória *</label>
-                            <input
-                              type="text"
-                              required
-                              value={teamMembers[0].tempPassword}
-                              onChange={(e) => {
-                                const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                updated[0].tempPassword = e.target.value;
-                                setTeamMembers(updated);
-                              }}
-                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold font-mono focus:outline-none focus:ring-2 focus:ring-purple-600 bg-white"
-                            />
-                          </div>
-                        </div>
-                      )}
+                    {/* Lista Dinâmica de Colaboradores (Responsável + quantos quiser adicionar livremente) */}
+                    <div className="space-y-4">
+                      {teamMembers.map((member, index) => (
+                        <StoreOnboardingMemberCard
+                          key={member.id}
+                          index={index}
+                          member={member}
+                          availableUsers={availableUsers}
+                          isPrimaryOwner={index === 0}
+                          onChange={(updated) => {
+                            setTeamMembers((prev) =>
+                              prev.map((item, i) => (i === index ? updated : item))
+                            );
+                          }}
+                          onRemove={
+                            index > 0
+                              ? () =>
+                                  setTeamMembers((prev) =>
+                                    prev.filter((_, i) => i !== index)
+                                  )
+                              : undefined
+                          }
+                        />
+                      ))}
                     </div>
 
-                    {/* COLABORADORES 2 E 3 (SE FOR PLANO PRO) */}
-                    {formStore.plan === 'Pro' && (
-                      <>
-                        {/* COLABORADOR 2: VENDEDOR / PROJETISTA */}
-                        <div className="p-5 rounded-2xl border border-blue-200 bg-blue-50/30 space-y-3.5 text-left">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-blue-100 pb-2.5">
-                            <div className="flex items-center gap-2">
-                              <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">2</span>
-                              <div>
-                                <h4 className="text-xs font-black uppercase text-blue-950">Colaborador 2 (Vendedor / Comercial)</h4>
-                                <span className="text-[10px] text-blue-700 font-semibold">Opcional — foco em atendimento de leads e orçamentos</span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-blue-200 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                  updated[1] = { ...updated[1], mode: 'new', existingUserId: '' };
-                                  setTeamMembers(updated);
-                                }}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  teamMembers[1].mode === 'new' ? 'bg-blue-600 text-white shadow-sm' : 'text-blue-800 hover:text-blue-950'
-                                }`}
-                              >
-                                + Novo
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                  updated[1] = { ...updated[1], mode: 'existing' };
-                                  setTeamMembers(updated);
-                                }}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  teamMembers[1].mode === 'existing' ? 'bg-blue-600 text-white shadow-sm' : 'text-blue-800 hover:text-blue-950'
-                                }`}
-                              >
-                                🔍 Vincular Existente
-                              </button>
-                            </div>
-                          </div>
-
-                          {teamMembers[1].mode === 'existing' ? (
-                            <div className="space-y-2">
-                              <label className="block text-[11px] font-bold text-slate-700 uppercase">
-                                Selecione o Vendedor Cadastrado no Banco
-                              </label>
-                              <select
-                                value={teamMembers[1].existingUserId}
-                                onChange={(e) => {
-                                  const selectedId = e.target.value;
-                                  const found = availableUsers.find((u) => u.id === selectedId);
-                                  const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                  if (found) {
-                                    updated[1] = {
-                                      ...updated[1],
-                                      existingUserId: found.id,
-                                      email: found.email,
-                                      name: found.fullName,
-                                    };
-                                  } else {
-                                    updated[1] = {
-                                      ...updated[1],
-                                      existingUserId: '',
-                                      email: '',
-                                      name: '',
-                                    };
-                                  }
-                                  setTeamMembers(updated);
-                                }}
-                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
-                              >
-                                <option value="">-- Deixar vazio ou vincular usuário --</option>
-                                {availableUsers.map((u) => (
-                                  <option key={u.id} value={u.id}>
-                                    {u.fullName} ({u.email}) — Papel: {u.role}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div>
-                                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">Nome Completo</label>
-                                <input
-                                  type="text"
-                                  placeholder="Ex: Carlos Vendedor"
-                                  value={teamMembers[1].name}
-                                  onChange={(e) => {
-                                    const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                    updated[1].name = e.target.value;
-                                    setTeamMembers(updated);
-                                  }}
-                                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600 bg-white"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">E-mail de Login</label>
-                                <input
-                                  type="email"
-                                  placeholder="vendedor@loja.com"
-                                  value={teamMembers[1].email}
-                                  onChange={(e) => {
-                                    const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                    updated[1].email = e.target.value;
-                                    setTeamMembers(updated);
-                                  }}
-                                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600 bg-white"
-                                />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* COLABORADOR 3: MONTADOR HOMOLOGADO */}
-                        <div className="p-5 rounded-2xl border border-amber-200 bg-amber-50/30 space-y-3.5 text-left">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-100 pb-2.5">
-                            <div className="flex items-center gap-2">
-                              <span className="w-6 h-6 rounded-full bg-amber-600 text-white font-black text-xs flex items-center justify-center">3</span>
-                              <div>
-                                <h4 className="text-xs font-black uppercase text-amber-950">Colaborador 3 (Montador Homologado)</h4>
-                                <span className="text-[10px] text-amber-700 font-semibold">Opcional — interface mobile de ordens de montagem</span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-amber-200 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                  updated[2] = { ...updated[2], mode: 'new', existingUserId: '' };
-                                  setTeamMembers(updated);
-                                }}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  teamMembers[2].mode === 'new' ? 'bg-amber-600 text-white shadow-sm' : 'text-amber-800 hover:text-amber-950'
-                                }`}
-                              >
-                                + Novo
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                  updated[2] = { ...updated[2], mode: 'existing' };
-                                  setTeamMembers(updated);
-                                }}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  teamMembers[2].mode === 'existing' ? 'bg-amber-600 text-white shadow-sm' : 'text-amber-800 hover:text-amber-950'
-                                }`}
-                              >
-                                🔍 Vincular Existente
-                              </button>
-                            </div>
-                          </div>
-
-                          {teamMembers[2].mode === 'existing' ? (
-                            <div className="space-y-2">
-                              <label className="block text-[11px] font-bold text-slate-700 uppercase">
-                                Selecione o Montador Cadastrado no Banco
-                              </label>
-                              <select
-                                value={teamMembers[2].existingUserId}
-                                onChange={(e) => {
-                                  const selectedId = e.target.value;
-                                  const found = availableUsers.find((u) => u.id === selectedId);
-                                  const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                  if (found) {
-                                    updated[2] = {
-                                      ...updated[2],
-                                      existingUserId: found.id,
-                                      email: found.email,
-                                      name: found.fullName,
-                                    };
-                                  } else {
-                                    updated[2] = {
-                                      ...updated[2],
-                                      existingUserId: '',
-                                      email: '',
-                                      name: '',
-                                    };
-                                  }
-                                  setTeamMembers(updated);
-                                }}
-                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-amber-600"
-                              >
-                                <option value="">-- Deixar vazio ou vincular montador --</option>
-                                {availableUsers.map((u) => (
-                                  <option key={u.id} value={u.id}>
-                                    {u.fullName} ({u.email}) — Papel: {u.role}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div>
-                                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">Nome Completo</label>
-                                <input
-                                  type="text"
-                                  placeholder="Ex: João Montador"
-                                  value={teamMembers[2].name}
-                                  onChange={(e) => {
-                                    const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                    updated[2].name = e.target.value;
-                                    setTeamMembers(updated);
-                                  }}
-                                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-600 bg-white"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">E-mail de Login</label>
-                                <input
-                                  type="email"
-                                  placeholder="montador@loja.com"
-                                  value={teamMembers[2].email}
-                                  onChange={(e) => {
-                                    const updated = [...teamMembers] as [MemberDraft, MemberDraft, MemberDraft];
-                                    updated[2].email = e.target.value;
-                                    setTeamMembers(updated);
-                                  }}
-                                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-600 bg-white"
-                                />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    )}
+                    {/* Botão para Adicionar Livremente Novo Colaborador (sem cargos pré-fixados) */}
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTeamMembers((prev) => [
+                            ...prev,
+                            createEmptyMemberDraft('store_operator'),
+                          ])
+                        }
+                        className="w-full py-3.5 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50 text-emerald-800 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        <span>+ Adicionar Colaborador (Escolher Perfil Livremente)</span>
+                      </button>
+                    </div>
 
                   </div>
                 )}
