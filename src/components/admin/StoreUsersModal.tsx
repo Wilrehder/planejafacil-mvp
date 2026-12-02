@@ -268,7 +268,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
                 className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>Ficha Completa (RH)</span>
+                <span>Novo Colaborador</span>
               </button>
               <button
                 type="button"
@@ -656,7 +656,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
                               }}
                               className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
                             >
-                              Ficha RH
+                              Editar
                             </button>
                             <button
                               onClick={() => {

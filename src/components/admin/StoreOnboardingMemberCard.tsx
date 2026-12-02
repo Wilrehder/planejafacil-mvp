@@ -375,8 +375,8 @@ export const StoreOnboardingMemberCard: React.FC<StoreOnboardingMemberCardProps>
             >
               <span>
                 {showFullFicha
-                  ? 'Ocultar Ficha Cadastral Completa (RH)'
-                  : '+ Preencher Ficha Cadastral Completa (Dados Pessoais, Filiação, Endereço, Banco & Documentos)'}
+                  ? 'Ocultar Dados Complementares'
+                  : '+ Dados Complementares (Pessoais, Filiação, Endereço, Banco e Documentos)'}
               </span>
               {showFullFicha ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>

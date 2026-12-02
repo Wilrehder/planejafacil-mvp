@@ -83,6 +83,9 @@ export const StoresManager: React.FC = () => {
   const [teamMembers, setTeamMembers] = useState<MemberDraft[]>([
     createEmptyMemberDraft('store_owner'),
   ]);
+  const [editingMemberDraft, setEditingMemberDraft] = useState<MemberDraft | null>(null);
+  const [editingMemberIndex, setEditingMemberIndex] = useState<number | null>(null);
+  const [memberFormError, setMemberFormError] = useState<string | null>(null);
 
   const [formStore, setFormStore] = useState({
     name: '',
@@ -190,6 +193,9 @@ export const StoresManager: React.FC = () => {
     setTeamMembers([
       createEmptyMemberDraft('store_owner'),
     ]);
+    setEditingMemberDraft(null);
+    setEditingMemberIndex(null);
+    setMemberFormError(null);
     setIsStoreModalOpen(true);
   };
 
@@ -198,6 +204,9 @@ export const StoresManager: React.FC = () => {
     setCepLookupSuccess(null);
     setModalError(null);
     setModalStep(1);
+    setEditingMemberDraft(null);
+    setEditingMemberIndex(null);
+    setMemberFormError(null);
     setFormStore({
       name: store.name,
       cnpj: store.cnpj || '',
@@ -342,11 +351,90 @@ export const StoresManager: React.FC = () => {
         ...first,
         name: first.name.trim() || formStore.responsibleName.trim() || formStore.name.trim(),
         email: first.email.trim() || formStore.ownerEmail.trim() || formStore.email.trim(),
+        profile: {
+          ...first.profile,
+          mobilePhone: (first.profile?.mobilePhone || '').trim() || formStore.phone.trim(),
+        },
       };
       return [updatedFirst, ...prev.slice(1)];
     });
 
+    setEditingMemberDraft(null);
+    setEditingMemberIndex(null);
+    setMemberFormError(null);
     setModalStep(2);
+  };
+
+  const handleSaveMemberDraft = () => {
+    if (!editingMemberDraft) return;
+    setMemberFormError(null);
+
+    if (editingMemberDraft.mode === 'existing') {
+      if (!editingMemberDraft.existingUserId) {
+        setMemberFormError('Selecione um usuário cadastrado para vincular.');
+        return;
+      }
+      const duplicateUser = teamMembers.some(
+        (m, idx) => idx !== editingMemberIndex && m.existingUserId && m.existingUserId === editingMemberDraft.existingUserId
+      );
+      if (duplicateUser) {
+        setMemberFormError('Este usuário já está na lista de acessos desta loja.');
+        return;
+      }
+    } else {
+      if (!editingMemberDraft.name.trim()) {
+        setMemberFormError('Informe o nome completo do colaborador.');
+        return;
+      }
+      const normalizedEmail = editingMemberDraft.email.trim().toLowerCase();
+      const cpfDigits = editingMemberDraft.cpf.replace(/\D/g, '');
+
+      if (editingMemberIndex === 0) {
+        if (!normalizedEmail) {
+          setMemberFormError('Informe o e-mail de login do Responsável Principal.');
+          return;
+        }
+      } else if (!normalizedEmail && cpfDigits.length !== 11) {
+        setMemberFormError('Informe o e-mail ou CPF completo (11 dígitos) do colaborador.');
+        return;
+      }
+
+      if (editingMemberDraft.tempPassword.trim().length < 6) {
+        setMemberFormError('A senha provisória deve ter no mínimo 6 caracteres.');
+        return;
+      }
+
+      if (normalizedEmail) {
+        const duplicateEmail = teamMembers.some(
+          (m, idx) => idx !== editingMemberIndex && m.email.trim().toLowerCase() === normalizedEmail
+        );
+        if (duplicateEmail) {
+          setMemberFormError('Já existe um acesso com este e-mail na lista desta loja.');
+          return;
+        }
+      }
+
+      if (cpfDigits.length === 11) {
+        const duplicateCpf = teamMembers.some(
+          (m, idx) => idx !== editingMemberIndex && m.cpf.replace(/\D/g, '') === cpfDigits
+        );
+        if (duplicateCpf) {
+          setMemberFormError('Já existe um acesso com este CPF na lista desta loja.');
+          return;
+        }
+      }
+    }
+
+    setTeamMembers((prev) => {
+      if (editingMemberIndex !== null) {
+        return prev.map((item, idx) => (idx === editingMemberIndex ? editingMemberDraft : item));
+      }
+      return [...prev, editingMemberDraft];
+    });
+    setEditingMemberDraft(null);
+    setEditingMemberIndex(null);
+    setMemberFormError(null);
+    setModalError(null);
   };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
@@ -1000,7 +1088,12 @@ export const StoresManager: React.FC = () => {
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setIsStoreModalOpen(false)}
+                onClick={() => {
+                  setEditingMemberDraft(null);
+                  setEditingMemberIndex(null);
+                  setMemberFormError(null);
+                  setIsStoreModalOpen(false);
+                }}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -1019,7 +1112,12 @@ export const StoresManager: React.FC = () => {
               <div className="flex items-center gap-2 text-xs">
                 <button
                   type="button"
-                  onClick={() => setModalStep(1)}
+                  onClick={() => {
+                    setEditingMemberDraft(null);
+                    setEditingMemberIndex(null);
+                    setMemberFormError(null);
+                    setModalStep(1);
+                  }}
                   className={`flex items-center gap-2 font-bold px-3.5 py-2 rounded-xl transition-all cursor-pointer ${
                     modalStep === 1
                       ? 'bg-slate-900 text-white shadow-xs'
@@ -1377,66 +1475,209 @@ export const StoresManager: React.FC = () => {
                 {/* ETAPA 2: CONFIGURAÇÃO DE EQUIPE & ACESSOS (APENAS PARA NOVA LOJA) */}
                 {!editingStore && modalStep === 2 && (
                   <div className="space-y-5 animate-in fade-in duration-150">
-                    {/* Cabeçalho enxuto da etapa */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 text-xs">
-                      <div>
-                        <span className="font-black text-slate-900 text-sm block">{formStore.name}</span>
-                        <span className="text-slate-500">{formStore.city}/{formStore.state}</span>
-                      </div>
-                      <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-                        {teamMembers.length} {teamMembers.length === 1 ? 'membro' : 'membros'} • Cota loja até 10
-                      </span>
-                    </div>
+                    {editingMemberDraft === null ? (
+                      <>
+                        {/* Cabeçalho da Lista de Acessos */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                          <div>
+                            <span className="font-black text-slate-900 text-sm block">{formStore.name}</span>
+                            <span className="text-xs text-slate-500">{formStore.city}/{formStore.state}</span>
+                          </div>
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            <span className="px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-xs">
+                              {teamMembers.length} {teamMembers.length === 1 ? 'acesso' : 'acessos'} • Cota loja até 10
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMemberDraft(createEmptyMemberDraft('store_operator'));
+                                setEditingMemberIndex(null);
+                                setMemberFormError(null);
+                                setModalError(null);
+                              }}
+                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                            >
+                              <UserPlus className="w-4 h-4" />
+                              <span>Adicionar Colaborador</span>
+                            </button>
+                          </div>
+                        </div>
 
-                    {/* Lista Dinâmica de Colaboradores (Responsável + quantos quiser adicionar livremente) */}
-                    <div className="space-y-4">
-                      {teamMembers.map((member, index) => (
+                        {/* Lista Limpa de Acessos */}
+                        <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                                <th className="py-3 px-4">Colaborador</th>
+                                <th className="py-3 px-4">Login (E-mail / CPF)</th>
+                                <th className="py-3 px-4">Perfil</th>
+                                <th className="py-3 px-4">Meta / Comissão</th>
+                                <th className="py-3 px-4 text-right">Ações</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 text-xs bg-white">
+                              {teamMembers.map((member, index) => {
+                                const roleMeta = STORE_ROLE_META[member.role];
+                                const needsOwnerEmail = index === 0 && member.mode === 'new' && !member.email.trim();
+                                const hasLogin = Boolean(member.email.trim() || member.cpf.trim());
+                                const showMetrics = ['store_owner', 'store_manager', 'store_operator'].includes(member.role);
+
+                                return (
+                                  <tr key={member.id} className="hover:bg-slate-50/70 transition-colors">
+                                    <td className="py-3.5 px-4">
+                                      <div className="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                                        <span>{member.name.trim() || `Colaborador ${index + 1}`}</span>
+                                        {index === 0 && (
+                                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                            Responsável
+                                          </span>
+                                        )}
+                                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                          {member.mode === 'existing' ? 'Vinculado' : 'Novo'}
+                                        </span>
+                                        {needsOwnerEmail && (
+                                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                            Falta e-mail
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="py-3.5 px-4 text-slate-600">
+                                      {hasLogin ? (
+                                        <div className="space-y-0.5">
+                                          {member.email.trim() && <div className="font-medium text-slate-800">{member.email}</div>}
+                                          {member.cpf.trim() && <div className="font-mono text-[11px] text-slate-500">{member.cpf}</div>}
+                                        </div>
+                                      ) : (
+                                        <span className="text-slate-400">—</span>
+                                      )}
+                                    </td>
+                                    <td className="py-3.5 px-4">
+                                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                        roleMeta?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'
+                                      }`}>
+                                        {roleMeta?.shortLabel || roleMeta?.label || member.role}
+                                      </span>
+                                    </td>
+                                    <td className="py-3.5 px-4 text-slate-700 font-semibold">
+                                      {showMetrics && (Number(member.monthlyGoal) > 0 || Number(member.commissionPct) > 0) ? (
+                                        <span>
+                                          {(Number(member.monthlyGoal) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} / {Number(member.commissionPct) || 0}%
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400">—</span>
+                                      )}
+                                    </td>
+                                    <td className="py-3.5 px-4 text-right">
+                                      <div className="inline-flex items-center justify-end gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingMemberDraft({
+                                              ...member,
+                                              profile: { ...member.profile },
+                                            });
+                                            setEditingMemberIndex(index);
+                                            setMemberFormError(null);
+                                            setModalError(null);
+                                          }}
+                                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                        >
+                                          <Edit className="w-3.5 h-3.5" />
+                                          <span>Editar</span>
+                                        </button>
+                                        {index > 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setTeamMembers((prev) => prev.filter((_, i) => i !== index))
+                                            }
+                                            className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition-colors"
+                                            title="Remover colaborador"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMemberDraft(null);
+                                setEditingMemberIndex(null);
+                                setMemberFormError(null);
+                              }}
+                              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              Voltar para lista de acessos
+                            </button>
+                            <h4 className="text-sm sm:text-base font-black text-slate-900">
+                              {editingMemberIndex === 0
+                                ? 'Editar Responsável Principal'
+                                : editingMemberIndex !== null
+                                  ? 'Editar Colaborador'
+                                  : 'Novo Colaborador'}
+                            </h4>
+                          </div>
+                        </div>
+
                         <StoreOnboardingMemberCard
-                          key={member.id}
-                          index={index}
-                          member={member}
+                          index={editingMemberIndex ?? teamMembers.length}
+                          member={editingMemberDraft}
                           availableUsers={availableUsers}
-                          isPrimaryOwner={index === 0}
-                          onChange={(updated) => {
-                            setTeamMembers((prev) =>
-                              prev.map((item, i) => (i === index ? updated : item))
-                            );
-                          }}
-                          onRemove={
-                            index > 0
-                              ? () =>
-                                  setTeamMembers((prev) =>
-                                    prev.filter((_, i) => i !== index)
-                                  )
-                              : undefined
-                          }
+                          isPrimaryOwner={editingMemberIndex === 0}
+                          onChange={setEditingMemberDraft}
                         />
-                      ))}
-                    </div>
 
-                    {/* Botão para Adicionar Livremente Novo Colaborador (sem cargos pré-fixados) */}
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setTeamMembers((prev) => [
-                            ...prev,
-                            createEmptyMemberDraft('store_operator'),
-                          ])
-                        }
-                        className="w-full py-3.5 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50 text-emerald-800 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
-                      >
-                        <UserPlus className="w-4 h-4" />
-                        <span>+ Adicionar Colaborador (Escolher Perfil Livremente)</span>
-                      </button>
-                    </div>
+                        {memberFormError && (
+                          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-start space-x-2.5">
+                            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                            <span className="leading-snug">{memberFormError}</span>
+                          </div>
+                        )}
 
+                        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMemberDraft(null);
+                              setEditingMemberIndex(null);
+                              setMemberFormError(null);
+                            }}
+                            className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer transition-colors"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSaveMemberDraft}
+                            className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Check className="w-4 h-4" />
+                            <span>Salvar Colaborador</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
               </div>
 
-              {/* Footer Alinhado à Direita */}
+              {/* Footer Alinhado à Direita (oculto enquanto edita um colaborador individual) */}
+              {!(!editingStore && modalStep === 2 && editingMemberDraft !== null) && (
               <div className="px-6 sm:px-8 py-4 border-t border-slate-100 bg-slate-50 space-y-3">
                 {modalError && (
                   <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-start space-x-2.5">
@@ -1522,6 +1763,7 @@ export const StoresManager: React.FC = () => {
                   )}
                 </div>
               </div>
+              )}
 
             </form>
           </div>
