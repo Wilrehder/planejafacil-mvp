@@ -170,27 +170,28 @@ export const ConventionalFurnitureView: React.FC<ConventionalFurnitureViewProps>
   });
 
   return (
-    <div className="space-y-6 text-left font-sans">
+    <div className="space-y-4 text-left font-sans">
       {!isFurnitureModalOpen && (
         <>
-          {/* Top Banner */}
-      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2 text-xs font-black text-amber-600 uppercase tracking-wider mb-1">
+          {/* Barra Compacta do Catálogo */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
             <Armchair className="w-4 h-4" />
-            <span>Móveis Convencionais</span>
           </div>
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-            Catálogo de Móveis Prontos da Loja
-          </h2>
-          <p className="text-xs text-slate-500 font-medium mt-1">
-            Cadastre estofados, salas de jantar e complementos com markup automático para compor orçamentos unificados.
-          </p>
+          <div>
+            <h2 className="text-sm font-black text-slate-900 tracking-tight">
+              Catálogo de Móveis Prontos
+            </h2>
+            <p className="text-[11px] text-slate-500 font-medium">
+              {furnitureList.length} {furnitureList.length === 1 ? 'produto' : 'produtos'} • Markup automático para orçamentos
+            </p>
+          </div>
         </div>
 
         <button
           onClick={handleOpenAddFurniture}
-          className="px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition-all flex items-center gap-1.5 shadow-md hover:shadow-lg cursor-pointer shrink-0 self-start md:self-auto"
+          className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer shrink-0 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>Novo Móvel</span>

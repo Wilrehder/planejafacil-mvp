@@ -1,22 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
-  CheckCircle2, 
   Download, 
-  Eye, 
   Search, 
   Store as StoreIcon, 
-  ChevronDown,
-  Calendar,
-  Plus,
-  Kanban,
-  Table as TableIcon,
-  MessageCircle,
-  Sparkles,
+  Plus, 
+  MessageCircle, 
+  Sparkles, 
   Lock,
   X,
-  DollarSign,
   RefreshCw,
-  Armchair
+  LogOut,
+  FileText
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { LeadStatus, Lead } from '../../types';
@@ -39,7 +33,7 @@ import { SalesPerformancePanel } from './SalesPerformancePanel';
 import { Menu } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { switchDevelopmentStoreSession } from '../../lib/authService';
-import { getTimeGreeting, processExpiredLeadSlas } from '../../lib/teamService';
+import { processExpiredLeadSlas } from '../../lib/teamService';
 import { canAccessMerchantTab, getDefaultMerchantTab, getRolePermissions, STORE_ROLE_META } from '../../lib/permissions';
 
 const STORE_ID_TO_TENANT_UUID: Record<string, string> = {
@@ -64,16 +58,17 @@ export const MerchantDashboard: React.FC = () => {
     setSelectedOrderForFolder,
     currentUser,
     orders,
-    refreshStores
+    refreshStores,
+    logout,
+    isHomologationMode,
+    setRole,
   } = useApp();
   const [selectedStoreId, setSelectedStoreId] = useState<string>(
     currentUser?.tenantId || currentUser?.storeId || stores[0]?.id || ''
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [activeStatusTab, setActiveStatusTab] = useState<string>('todos');
-  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('kanban');
   const [sourceFilter, setSourceFilter] = useState<'todos' | 'plataforma' | 'externo'>('todos');
-  const [kanbanView, setKanbanView] = useState<'pipeline' | 'resultados'>('pipeline');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [commissionsMonth, setCommissionsMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
@@ -272,30 +267,56 @@ export const MerchantDashboard: React.FC = () => {
   const platformLeadsCount = storeLeads.filter(l => !l.isExternal && l.source !== 'instagram' && l.source !== 'google' && l.source !== 'indicacao' && l.source !== 'balcao').length;
   const payPerLeadCostTotal = platformLeadsCount * 50;
 
-  const now = new Date();
-  const leadsThisMonthCount = storeLeads.filter((l) => {
-    const d = new Date(l.createdAt);
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-  }).length;
+  // Base filtrada por busca e origem (usada nos contadores do Pipeline Executivo)
+  const baseFilteredLeads = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    return storeLeads.filter((lead) => {
+      const matchesSearch =
+        lead.name.toLowerCase().includes(q) ||
+        (lead.phone || '').toLowerCase().includes(q) ||
+        lead.city.toLowerCase().includes(q) ||
+        lead.environment.toLowerCase().includes(q);
+      const isExt =
+        lead.isExternal ||
+        lead.source === 'instagram' ||
+        lead.source === 'google' ||
+        lead.source === 'indicacao' ||
+        lead.source === 'balcao';
+      const matchesSource =
+        sourceFilter === 'todos' ||
+        (sourceFilter === 'plataforma' && !isExt) ||
+        (sourceFilter === 'externo' && isExt);
+      return matchesSearch && matchesSource;
+    });
+  }, [storeLeads, searchQuery, sourceFilter]);
 
-  const convertidosCount = storeLeads.filter((l) => l.status === 'convertido').length;
+  const filteredLeads = useMemo(() => {
+    if (activeStatusTab === 'todos') return baseFilteredLeads;
+    return baseFilteredLeads.filter((lead) => lead.status === activeStatusTab);
+  }, [baseFilteredLeads, activeStatusTab]);
 
-  // Filtered Leads based on search, status and source
-  const filteredLeads = storeLeads.filter((lead) => {
-    const matchesSearch =
-      lead.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.city.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.environment.toLowerCase().includes(searchQuery.toLowerCase());
-
-    const matchesStatus = viewMode === 'kanban' 
-      ? true 
-      : (activeStatusTab === 'todos' || lead.status === activeStatusTab);
-
-    const isExt = lead.isExternal || lead.source === 'instagram' || lead.source === 'google' || lead.source === 'indicacao' || lead.source === 'balcao';
-    const matchesSource = sourceFilter === 'todos' || (sourceFilter === 'plataforma' && !isExt) || (sourceFilter === 'externo' && isExt);
-
-    return matchesSearch && matchesStatus && matchesSource;
-  });
+  const pipelineStats = useMemo(() => {
+    const stages: { id: string; label: string }[] = [
+      { id: 'todos', label: 'Todos' },
+      { id: 'novo', label: 'Novos' },
+      { id: 'em_atendimento', label: 'Em Atendimento' },
+      { id: 'orcado', label: 'Orçados' },
+      { id: 'em_acompanhamento', label: 'Acompanhamento' },
+      { id: 'convertido', label: 'Fechados' },
+      { id: 'perdido', label: 'Perdidos' },
+    ];
+    return stages.map((st) => {
+      const slice =
+        st.id === 'todos'
+          ? baseFilteredLeads
+          : baseFilteredLeads.filter((l) => l.status === st.id);
+      const totalValue = slice.reduce(
+        (acc, l) => acc + (l.commercialProposal?.finalOrderTotal || l.estimatedMin || 0),
+        0
+      );
+      return { ...st, count: slice.length, totalValue };
+    });
+  }, [baseFilteredLeads]);
 
   const handleOpenAddLead = () => {
     if (!isProPlan) {
@@ -394,19 +415,13 @@ export const MerchantDashboard: React.FC = () => {
     window.open(`https://wa.me/${phoneWithCountry}?text=${text}`, '_blank');
   };
 
-  const ACTIVE_PIPELINE_STAGES: { id: LeadStatus; label: string; color: string; badgeColor: string }[] = [
-    { id: 'novo', label: 'Novos Leads', color: 'border-blue-500 bg-blue-50/60', badgeColor: 'bg-blue-100 text-blue-800' },
-    { id: 'em_atendimento', label: 'Em Atendimento', color: 'border-amber-500 bg-amber-50/60', badgeColor: 'bg-amber-100 text-amber-800' },
-    { id: 'orcado', label: 'Orçados', color: 'border-slate-500 bg-slate-100/70', badgeColor: 'bg-slate-200 text-slate-800' },
-  ];
-
-  const RESULTS_STAGES: { id: LeadStatus; label: string; color: string; badgeColor: string }[] = [
-    { id: 'em_acompanhamento', label: 'Em Acompanhamento', color: 'border-sky-500 bg-sky-50/60', badgeColor: 'bg-sky-100 text-sky-800' },
-    { id: 'convertido', label: 'Vendas Fechadas', color: 'border-emerald-500 bg-emerald-50/60', badgeColor: 'bg-emerald-100 text-emerald-800' },
-    { id: 'perdido', label: 'Perdidos', color: 'border-slate-400 bg-slate-100/60', badgeColor: 'bg-slate-200 text-slate-700' },
-  ];
-
-  const currentKanbanStages = kanbanView === 'pipeline' ? ACTIVE_PIPELINE_STAGES : RESULTS_STAGES;
+  const formatLeadAge = (createdAt: string) => {
+    const ms = Date.now() - new Date(createdAt).getTime();
+    const days = Math.floor(ms / (1000 * 60 * 60 * 24));
+    if (isNaN(days) || days <= 0) return 'Hoje';
+    if (days < 7) return `${days}d`;
+    return new Date(createdAt).toLocaleDateString('pt-BR');
+  };
 
   // SE FOR MONTADOR: Carregar direto a Interface 100% Mobile
   if (isStoreAssembler) {
@@ -423,6 +438,19 @@ export const MerchantDashboard: React.FC = () => {
       ? STORE_ROLE_META[currentUser.role as keyof typeof STORE_ROLE_META]
       : null;
 
+  const merchantPageTitle: Record<string, string> = {
+    dashboard: 'CRM Comercial',
+    erp: 'ERP & Produção',
+    agenda: 'Agenda',
+    assistencia: 'Assistência Técnica (SAC)',
+    equipe: 'Funcionários',
+    fila: 'Fila da Vez & SLA',
+    comissoes: currentUser?.role === 'store_operator' ? 'Metas & Comissão' : 'Comissões & Fechamento',
+    moveis_convencionais: 'Móveis Convencionais',
+    analytics: 'Financeiro & DRE',
+    settings: 'Configurações',
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex">
       <MerchantSidebar
@@ -437,65 +465,48 @@ export const MerchantDashboard: React.FC = () => {
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
 
-      <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6 font-sans">
-        {/* CABEÇALHO LIMPO E DEPARTAMENTAL */}
-        <div className="bg-white p-3.5 sm:px-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <div className="flex-1 min-w-0 flex flex-col font-sans">
+        {/* TOPBAR ÚNICA ENXUTA (48px) */}
+        <header className="h-12 bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between gap-3 sticky top-0 z-30 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setIsMobileSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+              className="lg:hidden p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer shrink-0"
               aria-label="Abrir menu"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4" />
             </button>
-            <div>
-              {currentUser?.fullName ? (
-                <h1 className="text-base sm:text-lg font-black text-[#1B2B48] tracking-tight flex items-center gap-2 flex-wrap">
-                  <span>{getTimeGreeting()}, {currentUser.fullName.split(' ')[0]}</span>
-                  {activeRoleMeta && (
-                    <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${activeRoleMeta.badgeClass}`}>
-                      {activeRoleMeta.shortLabel}
-                    </span>
-                  )}
-                </h1>
-              ) : (
-                <h1 className="text-base sm:text-lg font-black text-[#1B2B48] tracking-tight">Painel da Loja</h1>
-              )}
-            </div>
+            <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight truncate">
+              {merchantPageTitle[merchantTab] || 'Painel da Loja'}
+            </h1>
           </div>
 
-          {/* IDENTIFICAÇÃO DA LOJA E ATUALIZAÇÃO */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {isMultiStoreOwner ? (
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+              <div className="hidden sm:flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
                 <StoreIcon className="w-3.5 h-3.5 text-emerald-600" />
-                <div className="flex flex-col">
-                  <span className="text-[9px] font-bold uppercase text-slate-400">Unidade:</span>
-                  <select
-                    value={selectedStoreId}
-                    onChange={(e) => setSelectedStoreId(e.target.value)}
-                    className="text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer pr-1"
-                  >
-                    <option value="all">Todas as Unidades (Consolidado)</option>
-                    {ownedStores.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.city})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={selectedStoreId}
+                  onChange={(e) => setSelectedStoreId(e.target.value)}
+                  className="text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
+                >
+                  <option value="all">Todas as Unidades</option>
+                  {ownedStores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.city})
+                    </option>
+                  ))}
+                </select>
               </div>
             ) : (
-              <div className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold py-1.5 px-3 rounded-xl flex items-center gap-2">
+              <div className="hidden sm:flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs">
                 <StoreIcon className="w-3.5 h-3.5 text-emerald-600" />
                 <span className="font-bold text-slate-900">{currentStore.name}</span>
-                <span className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded-md ${
-                  isProPlan 
-                    ? 'bg-amber-100 text-amber-800 border border-amber-300' 
-                    : 'bg-slate-200 text-slate-700'
+                <span className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded ${
+                  isProPlan ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-700'
                 }`}>
-                  {isProPlan ? 'Pro ⭐' : 'Básico'}
+                  {isProPlan ? 'Pro' : 'Básico'}
                 </span>
               </div>
             )}
@@ -504,12 +515,50 @@ export const MerchantDashboard: React.FC = () => {
               onClick={syncStoreAuthAndFetch}
               disabled={loadingRealLeads}
               title="Sincronizar dados em tempo real"
-              className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-slate-600 transition-colors flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
+              className="p-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-slate-600 transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingRealLeads ? 'animate-spin text-emerald-600' : ''}`} />
             </button>
+
+            {isHomologationMode && (
+              <select
+                value="merchant"
+                onChange={(e) => setRole(e.target.value as any)}
+                className="hidden md:block px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer"
+                title="Alternar modo em homologação"
+              >
+                <option value="merchant">Modo: Lojista</option>
+                <option value="admin">Modo: Admin</option>
+                <option value="consumer">Modo: Consumidor</option>
+              </select>
+            )}
+
+            {currentUser?.fullName && (
+              <div className="hidden md:flex items-center gap-1.5 pl-1 border-l border-slate-200">
+                <span className="text-xs font-bold text-slate-800 truncate max-w-[130px]">
+                  {currentUser.fullName.split(' ')[0]}
+                </span>
+                {activeRoleMeta && (
+                  <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border ${activeRoleMeta.badgeClass}`}>
+                    {activeRoleMeta.shortLabel}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={logout}
+              title="Encerrar sessão"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-red-50 hover:text-red-600 border border-slate-200 text-xs font-bold text-slate-700 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sair</span>
+            </button>
           </div>
-        </div>
+        </header>
+
+        <div className="flex-1 p-3 sm:p-5 space-y-4">
 
       {merchantTab === 'settings' && perms.canViewCommercialSettings ? (
         <MerchantSettingsView tenantId={activeTenantUuid} />
@@ -572,410 +621,233 @@ export const MerchantDashboard: React.FC = () => {
           </div>
         )
       ) : perms.canViewCrm ? (
-        <div className="space-y-6">
-      {/* Cards Minimalistas de Desempenho e Faturamento de Performance (Pay-Per-Lead) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Leads Recebidos no Mês</div>
-            <div className="text-2xl font-black text-[#1B2B48] mt-1">{leadsThisMonthCount} clientes</div>
-            <div className="text-xs text-slate-500 font-medium mt-0.5">● Mês vigente</div>
-          </div>
-          <div className="p-3 bg-slate-100 text-slate-700 rounded-xl">
-            <Calendar className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Consumo Performance (Pay-Per-Lead)</div>
-            <div className="text-2xl font-black text-[#439346] mt-1">{formatCurrency(payPerLeadCostTotal)}</div>
-            <div className="text-xs text-slate-500 font-medium mt-0.5">{platformLeadsCount} leads x R$ 50,00</div>
-          </div>
-          <div className="p-3 bg-emerald-50 text-[#439346] rounded-xl">
-            <DollarSign className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Vendas Fechadas</div>
-            <div className="text-2xl font-black text-[#1B2B48] mt-1">{convertidosCount} contratos</div>
-            <div className="text-xs text-emerald-700 font-bold mt-0.5">● CRM Ativo</div>
-          </div>
-          <div className="p-3 bg-blue-50 text-blue-700 rounded-xl">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-        </div>
-
-      </div>
-
-      {/* Main CRM Toolbar & Filtering */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-5 space-y-4">
-        
-        {serverError && (
-          <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-xl flex items-center justify-between animate-in fade-in">
-            <span>⚠️ {serverError}</span>
-            <button onClick={() => setServerError(null)} className="text-red-400 hover:text-red-700 font-black ml-2">✕</button>
-          </div>
-        )}
-
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-          
-          {/* Search Box */}
-          <div className="relative flex-1 max-w-md">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por cliente, telefone ou ambiente..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#439346]"
-            />
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+        <div className="space-y-3.5">
+          {/* FAIXA INTERATIVA DE PIPELINE EXECUTIVO */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {pipelineStats.map((st) => {
+              const active = activeStatusTab === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setActiveStatusTab(st.id)}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    active
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                      : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200'
+                  }`}
+                >
+                  <div className={`text-[10px] font-bold uppercase truncate ${active ? 'text-slate-300' : 'text-slate-500'}`}>
+                    {st.label}
+                  </div>
+                  <div className="flex items-baseline justify-between gap-1 mt-1">
+                    <span className="text-base font-black leading-none">{st.count}</span>
+                    <span className={`text-[10px] font-bold tabular-nums truncate ${active ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                      {formatCurrency(st.totalValue)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Controls & Mode Selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            
-            <button
-              onClick={handleOpenAddLead}
-              className={`px-3 py-1.5 rounded-xl font-extrabold text-xs flex items-center space-x-1.5 transition-all shadow-sm ${
-                isProPlan 
-                  ? 'bg-[#439346] hover:bg-[#387F3B] text-white' 
-                  : 'bg-slate-100 text-slate-600 border border-slate-200'
-              }`}
-              title={isProPlan ? "Cadastrar novo lead" : "Recurso do Plano Pro"}
-            >
-              {isProPlan ? <Plus className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
-              <span>Novo Lead Externo</span>
-            </button>
+          {/* CRM EXECUTIVO (TOOLBAR ÚNICA + TABELA COMERCIAL INTELIGENTE) */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+            {serverError && (
+              <div className="mx-4 mt-3 p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-xl flex items-center justify-between animate-in fade-in">
+                <span>⚠️ {serverError}</span>
+                <button onClick={() => setServerError(null)} className="text-red-400 hover:text-red-700 font-black ml-2">✕</button>
+              </div>
+            )}
 
-            {/* View Switcher: Table vs Kanban (Plano Pro unlock) */}
-            {isProPlan ? (
-              <button
-                onClick={() => setViewMode(viewMode === 'table' ? 'kanban' : 'table')}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-[#1B2B48] border border-slate-200 shadow-sm flex items-center space-x-1.5 hover:bg-slate-50 transition-colors"
-                title="Alternar Modo de Visualização"
-              >
-                {viewMode === 'table' ? (
-                  <>
-                    <Kanban className="w-3.5 h-3.5 text-[#439346]" />
-                    <span>Modo Kanban</span>
-                  </>
-                ) : (
-                  <>
-                    <TableIcon className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Modo Tabela</span>
-                  </>
+            <div className="p-3.5 sm:px-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              {/* Busca + Origem */}
+              <div className="flex flex-wrap items-center gap-2 flex-1">
+                <div className="relative flex-1 min-w-[200px] max-w-md">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar cliente, telefone, cidade ou ambiente..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#439346]"
+                  />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                </div>
+
+                {isProPlan && (
+                  <select
+                    value={sourceFilter}
+                    onChange={(e) => setSourceFilter(e.target.value as any)}
+                    className="bg-slate-100 text-slate-700 text-xs font-bold py-2 px-3 rounded-xl border-none focus:outline-none cursor-pointer"
+                  >
+                    <option value="todos">Origem: Todos</option>
+                    <option value="plataforma">Da Plataforma</option>
+                    <option value="externo">Leads Externos</option>
+                  </select>
                 )}
-              </button>
-            ) : (
-              <button
-                onClick={() => setIsUpgradeModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center space-x-1"
-                title="Desbloquear CRM Kanban no Plano Pro"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Desbloquear Kanban</span>
-              </button>
-            )}
-
-            {/* Source Filter Dropdown (Pro) */}
-            {isProPlan && (
-              <select
-                value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value as any)}
-                className="bg-slate-100 text-slate-700 text-xs font-bold py-2 px-3 rounded-xl border-none focus:outline-none cursor-pointer"
-              >
-                <option value="todos">Origem: Todos</option>
-                <option value="plataforma">Da Plataforma</option>
-                <option value="externo">Leads Externos</option>
-              </select>
-            )}
-
-            <button
-              onClick={handleExportCSV}
-              className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 flex items-center space-x-1.5 transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Exportar</span>
-            </button>
-
-          </div>
-
-        </div>
-
-        {/* Status Filter Tabs (Apenas no Modo Tabela) */}
-        {viewMode === 'table' && (
-          <div className="flex items-center space-x-2 overflow-x-auto pb-1">
-            {[
-              { id: 'todos', label: 'Todos' },
-              { id: 'novo', label: 'Novos' },
-              { id: 'em_atendimento', label: 'Em Atendimento' },
-              { id: 'orcado', label: 'Orçados' },
-              { id: 'em_acompanhamento', label: 'Acompanhamento' },
-              { id: 'convertido', label: 'Vendas Fechadas' },
-              { id: 'perdido', label: 'Perdidos' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveStatusTab(tab.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                  activeStatusTab === tab.id
-                    ? 'bg-[#1B2B48] text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* ========================================================================= */}
-        {/* VISÃO 1: TABELA MINIMALISTA */}
-        {/* ========================================================================= */}
-        {viewMode === 'table' && (
-          <div className="overflow-x-auto pt-2">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider">
-                  <th className="py-3 px-4">Cliente / Contato</th>
-                  <th className="py-3 px-4">Origem</th>
-                  <th className="py-3 px-4">Ambiente</th>
-                  <th className="py-3 px-4">Estimativa (R$)</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Ações Rápidas</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {filteredLeads.map((lead) => {
-                  const isExt = lead.isExternal || lead.source === 'instagram' || lead.source === 'google' || lead.source === 'indicacao' || lead.source === 'balcao';
-
-                  return (
-                    <tr key={lead.id} className="hover:bg-slate-50/80 transition-colors">
-                      
-                      <td className="py-3.5 px-4 font-bold text-slate-900">
-                        <div>{lead.name}</div>
-                        <div className="text-[11px] text-slate-500 font-normal">{lead.phone} • {lead.city}</div>
-                      </td>
-
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                          isExt ? 'bg-[#EBF7EC] text-[#439346]' : 'bg-blue-50 text-blue-700'
-                        }`}>
-                          {lead.source ? lead.source.toUpperCase() : 'PLATAFORMA'}
-                        </span>
-                      </td>
-
-                      <td className="py-3.5 px-4">
-                        <span className="font-bold text-slate-800 truncate block max-w-xs">{lead.environment}</span>
-                      </td>
-
-                      <td className="py-3.5 px-4 whitespace-nowrap font-extrabold text-[#439346]">
-                        {formatCurrency(lead.estimatedMin)} ~ {formatCurrency(lead.estimatedMax)}
-                      </td>
-
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <select
-                          value={lead.status}
-                          onChange={(e) => handleStageChange(lead, e.target.value as LeadStatus)}
-                          className="px-2.5 py-1 rounded-lg text-xs font-bold border outline-none cursor-pointer bg-white border-slate-300"
-                        >
-                          <option value="novo">● Novo Lead</option>
-                          <option value="em_atendimento">● Em Atendimento</option>
-                          <option value="orcado">● Orçado</option>
-                          <option value="em_acompanhamento">● Em Acompanhamento</option>
-                          <option value="convertido">● Venda Fechada</option>
-                          <option value="perdido">● Perdido</option>
-                        </select>
-                      </td>
-
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-2">
-                        <button
-                          onClick={() => openWhatsApp(lead.phone, lead.name, lead.environment)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#439346] hover:bg-[#387F3B] text-white font-bold text-xs inline-flex items-center space-x-1 transition-colors shadow-sm"
-                          title="Chamar no WhatsApp com mensagem pronta"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>Whats</span>
-                        </button>
-
-                        <button
-                          onClick={() => setSelectedLeadForDetail(lead)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#1B2B48] hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center space-x-1 transition-colors"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Projeto</span>
-                        </button>
-                      </td>
-
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* ========================================================================= */}
-        {/* VISÃO 2: QUADRO KANBAN (PLANO PRO) COM DUAS VISUALIZAÇÕES */}
-        {/* ========================================================================= */}
-        {viewMode === 'kanban' && isProPlan && (
-          <div className="space-y-4 pt-2">
-            
-            {/* SELETOR DE VISUALIZAÇÃO: PIPELINE ATIVO VS RESULTADOS */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 p-2 rounded-2xl border border-slate-200/80">
-              <div className="inline-flex items-center p-1 bg-white rounded-xl border border-slate-200 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => setKanbanView('pipeline')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                    kanbanView === 'pipeline'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  <Kanban className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Pipeline Ativo</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
-                    kanbanView === 'pipeline' ? 'bg-blue-500/30 text-blue-200' : 'bg-slate-100 text-slate-700'
-                  }`}>
-                    {filteredLeads.filter((l) => ['novo', 'em_atendimento', 'orcado'].includes(l.status)).length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setKanbanView('resultados')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                    kanbanView === 'resultados'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Resultados</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
-                    kanbanView === 'resultados' ? 'bg-emerald-500/30 text-emerald-200' : 'bg-slate-100 text-slate-700'
-                  }`}>
-                    {filteredLeads.filter((l) => ['em_acompanhamento', 'convertido', 'perdido'].includes(l.status)).length}
-                  </span>
-                </button>
               </div>
 
-              <span className="text-[11px] text-slate-500 font-medium px-2">
-                {kanbanView === 'pipeline'
-                  ? 'Novos Leads, Em Atendimento e Orçados'
-                  : 'Em Acompanhamento, Vendas Fechadas e Perdidos'}
-              </span>
+              {/* Ações Principais */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {platformLeadsCount > 0 && (
+                  <span
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-600 tabular-nums"
+                    title="Consumo Pay-Per-Lead na plataforma"
+                  >
+                    {platformLeadsCount} plataforma • {formatCurrency(payPerLeadCostTotal)}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 flex items-center space-x-1.5 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Exportar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenAddLead}
+                  className={`px-3.5 py-2 rounded-xl font-bold text-xs flex items-center space-x-1.5 transition-all shadow-2xs cursor-pointer ${
+                    isProPlan
+                      ? 'bg-[#439346] hover:bg-[#387F3B] text-white'
+                      : 'bg-slate-100 text-slate-600 border border-slate-200'
+                  }`}
+                  title={isProPlan ? 'Cadastrar novo lead externo' : 'Recurso do Plano Pro'}
+                >
+                  {isProPlan ? <Plus className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
+                  <span>Novo Lead</span>
+                </button>
+              </div>
             </div>
 
-            {/* COLUNAS KANBAN */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {currentKanbanStages.map((stage) => {
-                const stageLeads = filteredLeads.filter((l) => l.status === stage.id);
+            {/* Tabela Comercial */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
+                    <th className="py-2.5 px-4">Cliente / Contato</th>
+                    <th className="py-2.5 px-4">Projeto / Ambiente</th>
+                    <th className="py-2.5 px-4">Origem</th>
+                    <th className="py-2.5 px-4">Valor (R$)</th>
+                    <th className="py-2.5 px-4">Etapa</th>
+                    <th className="py-2.5 px-4 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                  {filteredLeads.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 px-4 text-center text-slate-400 text-xs">
+                        Nenhum atendimento encontrado para os filtros selecionados.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredLeads.map((lead) => {
+                      const isExt =
+                        lead.isExternal ||
+                        lead.source === 'instagram' ||
+                        lead.source === 'google' ||
+                        lead.source === 'indicacao' ||
+                        lead.source === 'balcao';
+                      const hasProposal = Boolean(lead.commercialProposal || lead.attachmentName);
 
-                return (
-                  <div key={stage.id} className="bg-slate-100/70 rounded-2xl p-3 border border-slate-200/80 space-y-3 flex flex-col justify-start min-h-[460px]">
-                    
-                    {/* Header Coluna */}
-                    <div className={`p-2.5 rounded-xl border-l-4 font-black text-xs text-slate-800 flex justify-between items-center bg-white shadow-2xs ${stage.color}`}>
-                      <span>{stage.label}</span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${stage.badgeColor}`}>
-                        {stageLeads.length}
-                      </span>
-                    </div>
-
-                    {/* Cards de Lead na Coluna */}
-                    <div className="space-y-2.5 flex-1 overflow-y-auto">
-                      {stageLeads.length > 0 ? (
-                        stageLeads.map((lead) => (
-                          <div 
-                            key={lead.assignmentId || lead.id} 
-                            onClick={() => setSelectedLeadForDetail(lead)}
-                            className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs hover:shadow-md hover:border-slate-300 transition-all cursor-pointer space-y-2.5 group"
-                          >
-                            <div className="flex justify-between items-start gap-2">
-                              <div className="min-w-0 flex-1">
-                                <h4 className="font-extrabold text-xs text-slate-900 truncate group-hover:text-blue-600 transition-colors">
-                                  {lead.name}
-                                </h4>
-                                <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
-                                  {lead.environment}
-                                </p>
-                              </div>
-                              <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded shrink-0 ${
-                                lead.source && lead.source !== 'plataforma'
-                                  ? 'bg-slate-100 text-slate-800 border border-slate-300'
-                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
-                              }`}>
-                                {lead.source || 'Plataforma'}
+                      return (
+                        <tr
+                          key={lead.assignmentId || lead.id}
+                          onClick={() => setSelectedLeadForDetail(lead)}
+                          className="hover:bg-slate-50/90 transition-colors cursor-pointer"
+                        >
+                          <td className="py-3 px-4 font-bold text-slate-900">
+                            <div className="flex items-center gap-2">
+                              <span>{lead.name}</span>
+                              <span className="text-[10px] font-semibold text-slate-400">
+                                • {formatLeadAge(lead.createdAt)}
                               </span>
                             </div>
+                            <div className="text-[11px] text-slate-500 font-normal">
+                              {lead.phone}{lead.city ? ` • ${lead.city}` : ''}
+                            </div>
+                          </td>
 
-                            <div className="flex items-baseline justify-between pt-0.5">
-                              <div>
-                                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Valor Estimado</span>
-                                <span className="text-sm font-black text-emerald-700">
-                                  {formatCurrency(lead.estimatedMin)}
-                                </span>
-                              </div>
-                              {lead.city && (
-                                <span className="text-[10px] text-slate-400 font-medium">
-                                  {lead.city}
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-slate-800 truncate max-w-[220px]">{lead.environment}</span>
+                              {hasProposal && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                                  <FileText className="w-2.5 h-2.5" />
+                                  Proposta
                                 </span>
                               )}
                             </div>
+                          </td>
 
-                            {/* Ações do Card */}
-                            <div 
-                              className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5" 
-                              onClick={(e) => e.stopPropagation()}
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
+                                isExt ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200'
+                              }`}
                             >
-                              <select
-                                value={lead.status}
-                                onChange={(e) => {
-                                  const targetStatus = e.target.value as LeadStatus;
-                                  handleStageChange(lead, targetStatus);
-                                }}
-                                className="text-[10px] font-bold border border-slate-200 rounded-lg px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-700 focus:outline-none cursor-pointer flex-1"
-                              >
-                                <option value="novo">Mover: Novo</option>
-                                <option value="em_atendimento">Mover: Atendimento</option>
-                                <option value="orcado">Mover: Orçado</option>
-                                <option value="em_acompanhamento">Mover: Acompanhamento</option>
-                                <option value="convertido">Mover: Venda Fechada</option>
-                                <option value="perdido">Mover: Perdido</option>
-                              </select>
+                              {lead.source ? lead.source.toUpperCase() : 'PLATAFORMA'}
+                            </span>
+                          </td>
 
-                              <button
-                                onClick={() => openWhatsApp(lead.phone, lead.name, lead.environment)}
-                                className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer shrink-0"
-                                title="Iniciar conversa no WhatsApp"
-                              >
-                                <MessageCircle className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="h-32 flex items-center justify-center border-2 border-dashed border-slate-200 rounded-xl text-center p-3">
-                          <p className="text-xs text-slate-400 italic">Nenhum lead nesta etapa</p>
-                        </div>
-                      )}
-                    </div>
+                          <td className="py-3 px-4 whitespace-nowrap font-extrabold text-emerald-700 tabular-nums">
+                            {lead.commercialProposal?.finalOrderTotal ? (
+                              <div>
+                                <div>{formatCurrency(lead.commercialProposal.finalOrderTotal)}</div>
+                                <div className="text-[10px] text-slate-400 font-semibold">Orçado</div>
+                              </div>
+                            ) : (
+                              <span>
+                                {formatCurrency(lead.estimatedMin)} ~ {formatCurrency(lead.estimatedMax)}
+                              </span>
+                            )}
+                          </td>
 
-                  </div>
-                );
-              })}
+                          <td className="py-3 px-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <select
+                              value={lead.status}
+                              onChange={(e) => handleStageChange(lead, e.target.value as LeadStatus)}
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300 bg-white text-slate-800 outline-none cursor-pointer"
+                            >
+                              <option value="novo">● Novo</option>
+                              <option value="em_atendimento">● Em Atendimento</option>
+                              <option value="orcado">● Orçado</option>
+                              <option value="em_acompanhamento">● Acompanhamento</option>
+                              <option value="convertido">● Venda Fechada</option>
+                              <option value="perdido">● Perdido</option>
+                            </select>
+                          </td>
+
+                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => openWhatsApp(lead.phone, lead.name, lead.environment)}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#439346] hover:bg-[#387F3B] text-white font-bold text-xs inline-flex items-center space-x-1 transition-colors shadow-2xs cursor-pointer"
+                              title="Chamar no WhatsApp"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>WhatsApp</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLeadForDetail(lead)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center transition-colors cursor-pointer"
+                            >
+                              <span>Abrir</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
-
           </div>
-        )}
-
-      </div>
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-md mx-auto my-12 shadow-sm space-y-3">
@@ -1103,14 +975,14 @@ export const MerchantDashboard: React.FC = () => {
             <div className="space-y-2">
               <h3 className="text-xl font-black text-[#1B2B48]">Recurso do Plano Pro</h3>
               <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                Sua loja parceira está no <strong>Plano Básico (R$ 119,90/mês)</strong>. A gestão de <strong>Leads Externos</strong> e a visão <strong>Kanban por Funil</strong> estão disponíveis exclusivamente no <strong>Plano Pro (R$ 219,90/mês)</strong>.
+                Sua loja parceira está no <strong>Plano Básico (R$ 119,90/mês)</strong>. A gestão de <strong>Leads Externos</strong> e o <strong>CRM por Pipeline Executivo</strong> estão disponíveis exclusivamente no <strong>Plano Pro (R$ 219,90/mês)</strong>.
               </p>
             </div>
 
             <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-left space-y-2 text-xs font-semibold text-slate-700">
               <div className="font-bold text-[#1B2B48]">Vantagens do Plano Pro:</div>
               <div>✓ Cadastre clientes do Instagram, balcão e indicações</div>
-              <div>✓ CRM Kanban completo para acelerar suas vendas</div>
+              <div>✓ CRM Executivo completo por etapas e valores</div>
               <div>✓ Filtros avançados por canal de entrada</div>
             </div>
 
@@ -1181,6 +1053,7 @@ export const MerchantDashboard: React.FC = () => {
         />
       )}
 
+        </div>
       </div>
     </div>
   );

@@ -229,13 +229,13 @@ export const MerchantERP: React.FC<MerchantERPProps> = ({ merchantPlan, storeId 
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       
       {/* CARDS DE INDICADORES / KPIS DO ERP (COMPACTOS E MODERNOS) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         
         {/* VOLUME TOTAL CONTRATADO */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
+        <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">
               Volume Contratado

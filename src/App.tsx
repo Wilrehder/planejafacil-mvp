@@ -76,7 +76,7 @@ const MainContent: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-surface-bg text-slate-800 antialiased selection:bg-brand-600 selection:text-white">
-      <Navbar />
+      {role === 'consumer' && <Navbar />}
 
       <div className="flex-1">
         {role === 'consumer' && (

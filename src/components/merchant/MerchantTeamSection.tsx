@@ -208,32 +208,16 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden text-left">
-      {/* Header limpo com sub-navegação */}
-      <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#1B2B48] text-white flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-base font-black text-slate-900">
-              {mode === 'fila' ? 'Fila da Vez & Regras de SLA' : 'Funcionários, Ficha Cadastral & Auditoria'}
-            </h3>
-            <p className="text-xs text-slate-500">
-              {mode === 'fila'
-                ? 'Ordem de distribuição automática de leads, horário comercial e visibilidade do ranking'
-                : `Gestão de equipe com ficha completa (até ${maxUsers} usuários ativos pela loja)`}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden text-left">
+      {/* Barra Compacta Integrada */}
+      <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
           {perms.canViewTeam && mode !== 'fila' && (
             <button
               type="button"
               onClick={() => setSubTab('equipe')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                subTab === 'equipe' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                subTab === 'equipe' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Funcionários ({members.length})
@@ -243,8 +227,8 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
             <button
               type="button"
               onClick={() => setSubTab('fila')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                subTab === 'fila' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                subTab === 'fila' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <ListOrdered className="w-3.5 h-3.5" /> Fila da Vez
@@ -254,19 +238,38 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
             <button
               type="button"
               onClick={() => setSubTab('auditoria')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                subTab === 'auditoria' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                subTab === 'auditoria' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <History className="w-3.5 h-3.5" /> Histórico
             </button>
           )}
         </div>
+
+        {subTab === 'equipe' && (
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-xs font-bold text-slate-600">
+              {activeUsersCount} de {maxUsers} ativos
+              {!isPlatformAdmin && activeUsersCount >= maxUsers && (
+                <span className="ml-2 text-amber-700 font-semibold">(Limite loja atingido)</span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={openCreateForm}
+              disabled={!isPlatformAdmin && activeUsersCount >= maxUsers}
+              className="px-3.5 py-2 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" /> Novo Funcionário
+            </button>
+          </div>
+        )}
       </div>
 
       {feedback && (
         <div
-          className={`mx-6 mt-4 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between ${
+          className={`mx-4 mt-3 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between ${
             feedback.type === 'success'
               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
               : 'bg-red-50 text-red-700 border border-red-200'
@@ -282,27 +285,7 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
           <Loader2 className="w-4 h-4 animate-spin" /> Carregando...
         </div>
       ) : subTab === 'equipe' ? (
-        <div className="p-5 sm:p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-            <div className="text-xs">
-              <span className="font-black text-slate-800">
-                Usuários Ativos: {activeUsersCount} de {maxUsers}
-              </span>
-              {!isPlatformAdmin && activeUsersCount >= maxUsers && (
-                <span className="block text-[11px] font-bold text-amber-800 mt-0.5">
-                  Limite de 10 usuários atingido. A partir de 10 usuários, apenas o Dono do App pode cadastrar novos acessos.
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={openCreateForm}
-              disabled={!isPlatformAdmin && activeUsersCount >= maxUsers}
-              className="px-4 py-2 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4" /> Novo Funcionário
-            </button>
-          </div>
+        <div className="p-4 sm:p-5 space-y-3">
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">

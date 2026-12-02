@@ -18,6 +18,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { MerchantTab } from '../../types';
+import { Logo } from '../common/Logo';
 import { getRolePermissions, STORE_ROLE_META } from '../../lib/permissions';
 
 export interface SidebarNavItem {
@@ -277,33 +278,36 @@ export const MerchantSidebar: React.FC<MerchantSidebarProps> = ({
 
   const renderSidebarBody = (mobile: boolean) => (
     <div className="flex flex-col h-full bg-slate-900 text-slate-200 select-none">
-      {/* Cabeçalho da Loja + Botão Recolher */}
-      <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-2">
+      {/* Cabeçalho com Marca + Loja + Botão Recolher */}
+      <div className="p-3.5 border-b border-slate-800 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          {(!isCollapsed || mobile) && <Logo variant="dark" size="sm" showSubtitle={false} />}
+          {mobile ? (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer ml-auto"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsCollapsed((prev) => !prev)}
+              title={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
+              className={`p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0 ${isCollapsed ? 'mx-auto' : ''}`}
+            >
+              {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+            </button>
+          )}
+        </div>
         {(!isCollapsed || mobile) && (
-          <div className="min-w-0">
-            <div className="text-xs font-black text-white truncate">{storeName}</div>
-            <div className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider truncate mt-0.5">
-              {roleMeta?.shortLabel || (userRole === 'platform_admin' ? 'Admin Plataforma' : 'Lojista')}
-            </div>
+          <div className="px-2.5 py-2 rounded-xl bg-slate-800/70 border border-slate-800 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-white truncate">{storeName}</span>
+            <span className="text-[9px] font-extrabold text-emerald-400 uppercase tracking-wider shrink-0">
+              {roleMeta?.shortLabel || (userRole === 'platform_admin' ? 'Admin' : 'Loja')}
+            </span>
           </div>
-        )}
-        {mobile ? (
-          <button
-            type="button"
-            onClick={onCloseMobile}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setIsCollapsed((prev) => !prev)}
-            title={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0 mx-auto"
-          >
-            {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-          </button>
         )}
       </div>
 

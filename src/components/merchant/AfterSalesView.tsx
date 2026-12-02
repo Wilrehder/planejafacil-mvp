@@ -203,18 +203,18 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
     <div className="space-y-4 text-left">
       {!isFormOpen && (
         <>
-          {/* Cabeçalho */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
-            <Wrench className="w-5 h-5" />
+          {/* Cabeçalho Compacto */}
+      <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+            <Wrench className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-base font-black text-slate-900">
-              {fixedOrderNumber ? `Assistência Técnica (SAC) — ${fixedOrderNumber}` : 'Central de Pós-Venda & Assistência Técnica (SAC)'}
+            <h3 className="text-sm font-black text-slate-900">
+              {fixedOrderNumber ? `SAC — ${fixedOrderNumber}` : 'Chamados de Pós-Venda & Assistência'}
             </h3>
-            <p className="text-xs text-slate-500">
-              Registro de chamados, agendamento automático na Agenda e lançamento de custo do montador no Financeiro
+            <p className="text-[11px] text-slate-500">
+              {items.length} {items.length === 1 ? 'registro' : 'registros'} • Integrado à Agenda e Contas a Pagar
             </p>
           </div>
         </div>
@@ -223,7 +223,7 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
           <button
             type="button"
             onClick={openCreateForm}
-            className="px-4 py-2.5 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
+            className="px-3.5 py-2 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" /> Nova Assistência Técnica
           </button>
@@ -232,27 +232,27 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
 
       {/* KPIs */}
       {!fixedOrderId && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-white p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between">
             <div>
-              <div className="text-[11px] font-bold uppercase text-slate-400">Chamados em Aberto / Agendados</div>
-              <div className="text-2xl font-black text-orange-700 mt-1">{counts.abertas}</div>
+              <div className="text-[10px] font-bold uppercase text-slate-400">Chamados em Aberto / Agendados</div>
+              <div className="text-xl font-black text-orange-700 mt-0.5">{counts.abertas}</div>
             </div>
-            <Clock className="w-6 h-6 text-orange-400" />
+            <Clock className="w-5 h-5 text-orange-400" />
           </div>
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+          <div className="bg-white p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between">
             <div>
-              <div className="text-[11px] font-bold uppercase text-slate-400">Assistências Concluídas</div>
-              <div className="text-2xl font-black text-emerald-700 mt-1">{counts.concluidas}</div>
+              <div className="text-[10px] font-bold uppercase text-slate-400">Assistências Concluídas</div>
+              <div className="text-xl font-black text-emerald-700 mt-0.5">{counts.concluidas}</div>
             </div>
-            <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+            <CheckCircle2 className="w-5 h-5 text-emerald-500" />
           </div>
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+          <div className="bg-white p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between">
             <div>
-              <div className="text-[11px] font-bold uppercase text-slate-400">Custo Total de Montadores</div>
-              <div className="text-2xl font-black text-slate-900 mt-1">{formatCurrency(counts.custoTotal)}</div>
+              <div className="text-[10px] font-bold uppercase text-slate-400">Custo Total de Montadores</div>
+              <div className="text-xl font-black text-slate-900 mt-0.5">{formatCurrency(counts.custoTotal)}</div>
             </div>
-            <DollarSign className="w-6 h-6 text-slate-400" />
+            <DollarSign className="w-5 h-5 text-slate-400" />
           </div>
         </div>
       )}
