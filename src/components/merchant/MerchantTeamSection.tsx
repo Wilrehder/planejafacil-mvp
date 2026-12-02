@@ -102,6 +102,8 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
           .sort((a, b) => (a.queuePosition ?? 999) - (b.queuePosition ?? 999))
           .map((m) => m.userId);
         setQueueOrder(activeQueue);
+      } else if (teamRes.error) {
+        showFeedback('error', 'Não foi possível carregar os funcionários. Tente novamente.');
       }
       if (perfRes.success && perfRes.performance?.settings) {
         const s = perfRes.performance.settings;
