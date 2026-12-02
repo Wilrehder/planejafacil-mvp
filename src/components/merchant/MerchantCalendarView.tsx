@@ -14,6 +14,7 @@ import {
   Trash2,
   Loader2,
   Users,
+  AlertCircle,
 } from 'lucide-react';
 import {
   UnifiedCalendarEvent,
@@ -115,6 +116,7 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
   const [modalMode, setModalMode] = useState<'visita' | 'logistica' | 'conta'>('visita');
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Form Visita
   const [visitClient, setVisitClient] = useState('');
@@ -146,15 +148,22 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
   const loadCalendar = async () => {
     if (!tenantId || tenantId === 'all') return;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [feedRes, teamRes, ordersRes] = await Promise.all([
         fetchStoreCalendarFeed(tenantId, activeMonth),
-        isManagerOrOwner ? listStoreTeamMembers(tenantId) : Promise.resolve({ success: true, members: [] }),
+        isManagerOrOwner ? listStoreTeamMembers(tenantId) : Promise.resolve({ success: true, members: [] as StoreTeamMember[] }),
         fetchStoreOrders(tenantId),
       ]);
-      if (feedRes.success) setEvents(feedRes.events);
+      if (feedRes.success) {
+        setEvents(feedRes.events);
+      } else {
+        setLoadError('Não foi possível carregar os compromissos da Agenda.');
+      }
       if (teamRes.success) setTeam(teamRes.members.filter((m) => m.isActive));
       if (ordersRes.success) setOrders(ordersRes.orders);
+    } catch {
+      setLoadError('Falha ao conectar com o servidor ao carregar a Agenda.');
     } finally {
       setIsLoading(false);
     }
@@ -422,6 +431,22 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
       </div>
 
       {/* Grade Principal + Detalhe do Dia */}
+      {loadError && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-3.5 text-xs font-bold flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{loadError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={loadCalendar}
+            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
         <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
           {isLoading ? (

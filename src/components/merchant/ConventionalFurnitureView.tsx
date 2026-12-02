@@ -21,7 +21,7 @@ import { useApp } from '../../context/AppContext';
 import { getRolePermissions } from '../../lib/permissions';
 import { 
   ConventionalFurnitureItem, 
-  fetchStoreFurniture, 
+  fetchStoreFurnitureSafe, 
   saveStoreFurniture, 
   deleteStoreFurniture
 } from '../../lib/conventionalFurnitureService';
@@ -55,12 +55,20 @@ export const ConventionalFurnitureView: React.FC<ConventionalFurnitureViewProps>
   const [formMarkup, setFormMarkup] = useState<string>('70');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const furnitures = await fetchStoreFurniture(tenantId);
-      setFurnitureList(furnitures);
+      const res = await fetchStoreFurnitureSafe(tenantId);
+      if (res.success) {
+        setFurnitureList(res.items);
+      } else {
+        setLoadError(res.error || 'Não foi possível carregar os móveis convencionais.');
+      }
+    } catch {
+      setLoadError('Falha ao conectar com o servidor ao carregar catálogo.');
     } finally {
       setIsLoading(false);
     }
@@ -197,6 +205,22 @@ export const ConventionalFurnitureView: React.FC<ConventionalFurnitureViewProps>
           <span>Novo Móvel</span>
         </button>
       </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-bold flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{loadError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={loadData}
+            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
       {feedbackMsg && (
         <div className={`p-4 rounded-2xl border text-xs font-bold flex items-center gap-2 animate-in fade-in ${

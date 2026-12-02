@@ -27,7 +27,9 @@ export interface FinancialPartner {
   isActive: boolean;
 }
 
-export async function fetchStoreFurniture(tenantId: string): Promise<ConventionalFurnitureItem[]> {
+export async function fetchStoreFurnitureSafe(
+  tenantId: string
+): Promise<{ success: boolean; items: ConventionalFurnitureItem[]; error?: string }> {
   try {
     const { data, error } = await supabase
       .from('store_conventional_furniture')
@@ -37,7 +39,7 @@ export async function fetchStoreFurniture(tenantId: string): Promise<Conventiona
 
     if (error) throw error;
 
-    return (data || []).map((row: any) => ({
+    const items = (data || []).map((row: any) => ({
       id: row.id,
       tenantId: row.tenant_id,
       name: row.name,
@@ -54,10 +56,16 @@ export async function fetchStoreFurniture(tenantId: string): Promise<Conventiona
       isActive: row.is_active ?? true,
       createdAt: row.created_at
     }));
+    return { success: true, items };
   } catch (err: any) {
     console.error('Erro ao buscar móveis convencionais:', err);
-    return [];
+    return { success: false, items: [], error: err?.message || 'Falha ao carregar catálogo de móveis.' };
   }
+}
+
+export async function fetchStoreFurniture(tenantId: string): Promise<ConventionalFurnitureItem[]> {
+  const res = await fetchStoreFurnitureSafe(tenantId);
+  return res.items;
 }
 
 export async function saveStoreFurniture(item: {

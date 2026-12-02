@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import path from 'path';
 import {
   STORE_ROLES,
   STORE_ROLE_META,
@@ -159,6 +161,35 @@ describe('PLANEJAFÁCIL — Matriz dos 7 Perfis, Navegação Departamental & Gov
     expect(teamRes.error?.code).not.toBe('PGRST203');
     expect(calRes.error?.code).not.toBe('PGRST203');
     expect(erpRes.error?.code).not.toBe('PGRST203');
+  });
+
+  it('11. Migration 41 garante blindagem multi-tenant em get_store_leads, get_erp_metrics, RLS das 4 tabelas e remoção de overloads', () => {
+    const migPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20261202000041_security_rls_overload_cleanup_and_user_scoping.sql'
+    );
+    const sql = fs.readFileSync(migPath, 'utf-8');
+
+    // Bloqueio anônimo e cross-tenant em get_store_leads
+    expect(sql).toContain("'UNAUTHORIZED'");
+    expect(sql).toContain("'FORBIDDEN'");
+    expect(sql).toContain('NOT (v_target_uuid = ANY(v_allowed_tenant_ids))');
+
+    // Alinhamento de get_erp_metrics ao filtro de vendedor (mantendo Contrato 5)
+    expect(sql).toContain("COALESCE(v_caller_role, 'store_owner') <> 'store_operator'");
+    expect(sql).toContain("o.current_stage <> 'concluido'");
+
+    // Remoção de RLS aberto nas 4 tabelas financeiras/comerciais da loja
+    expect(sql).toContain('CREATE POLICY "store_expenses_tenant_isolation"');
+    expect(sql).toContain('CREATE POLICY "store_commercial_settings_tenant_isolation"');
+    expect(sql).toContain('CREATE POLICY "store_conventional_furniture_tenant_isolation"');
+    expect(sql).toContain('CREATE POLICY "store_financial_partners_tenant_isolation"');
+
+    // Remoção dos 4 overloads duplicados
+    expect(sql).toContain('DROP FUNCTION IF EXISTS public.admin_save_store_and_subscription');
+    expect(sql).toContain('DROP FUNCTION IF EXISTS public.admin_update_saas_plans');
+    expect(sql).toContain('DROP FUNCTION IF EXISTS public.provision_store_and_user_v2');
+    expect(sql).toContain('DROP FUNCTION IF EXISTS public.update_lead_registration_data');
   });
 });
 

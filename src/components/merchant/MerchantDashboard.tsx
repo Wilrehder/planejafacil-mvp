@@ -10,7 +10,8 @@ import {
   X,
   RefreshCw,
   LogOut,
-  FileText
+  FileText,
+  AlertTriangle
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { LeadStatus, Lead } from '../../types';
@@ -69,6 +70,8 @@ export const MerchantDashboard: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeStatusTab, setActiveStatusTab] = useState<string>('todos');
   const [sourceFilter, setSourceFilter] = useState<'todos' | 'plataforma' | 'externo'>('todos');
+  const [sellerFilter, setSellerFilter] = useState<string>('todos');
+  const [leadsLoadError, setLeadsLoadError] = useState<string | null>(null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [commissionsMonth, setCommissionsMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
@@ -169,6 +172,7 @@ export const MerchantDashboard: React.FC = () => {
 
     setLoadingRealLeads(true);
     setServerError(null);
+    setLeadsLoadError(null);
 
     try {
       if (!currentUser && selectedStoreId !== 'all') {
@@ -192,7 +196,7 @@ export const MerchantDashboard: React.FC = () => {
           notesList: l.notesList || [],
         }));
 
-        // Deduplica leads por assignmentId ou id para prevenir cartões fantasmas ou duplicatas no CRM Kanban
+        // Deduplica leads por assignmentId ou id para prevenir duplicatas no CRM
         const seenIds = new Set<string>();
         const uniqueLeads: Lead[] = [];
         for (const l of mapped) {
@@ -204,10 +208,11 @@ export const MerchantDashboard: React.FC = () => {
         }
         setRealDbLeads(uniqueLeads);
       } else {
-        setRealDbLeads([]);
+        setLeadsLoadError(res.error?.message || res.data?.error || 'Não foi possível carregar os leads do CRM.');
       }
     } catch (err: any) {
       console.warn('Erro ao consultar leads da loja no PostgreSQL:', err);
+      setLeadsLoadError('Falha de comunicação ao carregar os leads do CRM.');
     } finally {
       setLoadingRealLeads(false);
     }
@@ -267,7 +272,17 @@ export const MerchantDashboard: React.FC = () => {
   const platformLeadsCount = storeLeads.filter(l => !l.isExternal && l.source !== 'instagram' && l.source !== 'google' && l.source !== 'indicacao' && l.source !== 'balcao').length;
   const payPerLeadCostTotal = platformLeadsCount * 50;
 
-  // Base filtrada por busca e origem (usada nos contadores do Pipeline Executivo)
+  const crmSellers = useMemo(() => {
+    const map = new Map<string, string>();
+    storeLeads.forEach((l) => {
+      if (l.assignedUserId) {
+        map.set(l.assignedUserId, l.assignedUserName || 'Vendedor');
+      }
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [storeLeads]);
+
+  // Base filtrada por busca, origem e responsável (usada nos contadores do Pipeline Executivo)
   const baseFilteredLeads = useMemo(() => {
     const q = searchQuery.toLowerCase();
     return storeLeads.filter((lead) => {
@@ -286,9 +301,13 @@ export const MerchantDashboard: React.FC = () => {
         sourceFilter === 'todos' ||
         (sourceFilter === 'plataforma' && !isExt) ||
         (sourceFilter === 'externo' && isExt);
-      return matchesSearch && matchesSource;
+      const matchesSeller =
+        !perms.canReassignLeads ||
+        sellerFilter === 'todos' ||
+        lead.assignedUserId === sellerFilter;
+      return matchesSearch && matchesSource && matchesSeller;
     });
-  }, [storeLeads, searchQuery, sourceFilter]);
+  }, [storeLeads, searchQuery, sourceFilter, sellerFilter, perms.canReassignLeads]);
 
   const filteredLeads = useMemo(() => {
     if (activeStatusTab === 'todos') return baseFilteredLeads;
@@ -426,6 +445,40 @@ export const MerchantDashboard: React.FC = () => {
   // SE FOR MONTADOR: Carregar direto a Interface 100% Mobile
   if (isStoreAssembler) {
     return <AssemblerMobileView orders={orders} onRefreshOrders={syncStoreAuthAndFetch} />;
+  }
+
+  // Conta órfã (sem tenant_id e sem loja vinculada)
+  const isOrphanAuthenticatedAccount = Boolean(
+    currentUser &&
+    !currentUser.tenantId &&
+    currentUser.role !== 'platform_admin' &&
+    ownedStores.length === 0
+  );
+
+  if (isOrphanAuthenticatedAccount) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 max-w-md w-full text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-black text-slate-900">Conta sem loja vinculada</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Seu usuário (<strong>{currentUser?.email}</strong>) ainda não está associado a nenhuma loja parceira ativa. Solicite ao administrador do SaaS que realize o vínculo na aba de Lojas Parceiras.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sair da Conta</span>
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const activeTenantUuid =
@@ -592,7 +645,7 @@ export const MerchantDashboard: React.FC = () => {
       ) : merchantTab === 'moveis_convencionais' && perms.canViewConventionalFurniture ? (
         <ConventionalFurnitureView tenantId={activeTenantUuid} />
       ) : merchantTab === 'erp' && perms.canViewErp ? (
-        <MerchantERP merchantPlan={activePlan} storeId={selectedStoreId} />
+        <MerchantERP merchantPlan={activePlan} storeId={selectedStoreId === 'all' ? 'all' : activeTenantUuid} />
       ) : merchantTab === 'agenda' && perms.canViewAgenda ? (
         <MerchantCalendarView
           tenantId={activeTenantUuid}
@@ -601,7 +654,7 @@ export const MerchantDashboard: React.FC = () => {
           userRole={currentUser?.role || 'store_owner'}
         />
       ) : merchantTab === 'analytics' && perms.canViewFinancialDre ? (
-        isProPlan ? <MerchantAnalytics storeId={selectedStoreId === 'all' ? 'all' : (currentUser?.tenantId || currentStore.id)} /> : (
+        isProPlan ? <MerchantAnalytics storeId={selectedStoreId === 'all' ? 'all' : activeTenantUuid} /> : (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-3xl mx-auto my-8 shadow-sm">
             <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-amber-200">
               <Lock className="w-8 h-8" />
@@ -653,6 +706,22 @@ export const MerchantDashboard: React.FC = () => {
 
           {/* CRM EXECUTIVO (TOOLBAR ÚNICA + TABELA COMERCIAL INTELIGENTE) */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+            {leadsLoadError && (
+              <div className="mx-4 mt-3 p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold rounded-xl flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>{leadsLoadError}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={syncStoreAuthAndFetch}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                >
+                  Tentar novamente
+                </button>
+              </div>
+            )}
+
             {serverError && (
               <div className="mx-4 mt-3 p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-xl flex items-center justify-between animate-in fade-in">
                 <span>⚠️ {serverError}</span>
@@ -661,7 +730,7 @@ export const MerchantDashboard: React.FC = () => {
             )}
 
             <div className="p-3.5 sm:px-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-              {/* Busca + Origem */}
+              {/* Busca + Origem + Vendedor */}
               <div className="flex flex-wrap items-center gap-2 flex-1">
                 <div className="relative flex-1 min-w-[200px] max-w-md">
                   <input
@@ -684,6 +753,27 @@ export const MerchantDashboard: React.FC = () => {
                     <option value="plataforma">Da Plataforma</option>
                     <option value="externo">Leads Externos</option>
                   </select>
+                )}
+
+                {perms.canReassignLeads && crmSellers.length > 0 && (
+                  <select
+                    value={sellerFilter}
+                    onChange={(e) => setSellerFilter(e.target.value)}
+                    className="bg-slate-100 text-slate-700 text-xs font-bold py-2 px-3 rounded-xl border-none focus:outline-none cursor-pointer"
+                  >
+                    <option value="todos">Responsável: Todos</option>
+                    {crmSellers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {!perms.canReassignLeads && currentUser?.role === 'store_operator' && (
+                  <span className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold">
+                    Minha Carteira
+                  </span>
                 )}
               </div>
 
@@ -730,6 +820,7 @@ export const MerchantDashboard: React.FC = () => {
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
                     <th className="py-2.5 px-4">Cliente / Contato</th>
                     <th className="py-2.5 px-4">Projeto / Ambiente</th>
+                    {perms.canReassignLeads && <th className="py-2.5 px-4">Responsável</th>}
                     <th className="py-2.5 px-4">Origem</th>
                     <th className="py-2.5 px-4">Valor (R$)</th>
                     <th className="py-2.5 px-4">Etapa</th>
@@ -739,7 +830,7 @@ export const MerchantDashboard: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
                   {filteredLeads.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-10 px-4 text-center text-slate-400 text-xs">
+                      <td colSpan={perms.canReassignLeads ? 7 : 6} className="py-10 px-4 text-center text-slate-400 text-xs">
                         Nenhum atendimento encontrado para os filtros selecionados.
                       </td>
                     </tr>
@@ -782,6 +873,12 @@ export const MerchantDashboard: React.FC = () => {
                               )}
                             </div>
                           </td>
+
+                          {perms.canReassignLeads && (
+                            <td className="py-3 px-4 whitespace-nowrap text-xs text-slate-700 font-semibold">
+                              {lead.assignedUserName || <span className="text-slate-400 font-normal">Não atribuído</span>}
+                            </td>
+                          )}
 
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span

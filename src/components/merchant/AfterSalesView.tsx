@@ -67,6 +67,7 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
   const [serviceNotes, setServiceNotes] = useState('');
   const [status, setStatus] = useState<'aberta' | 'agendada' | 'concluida' | 'cancelada'>('aberta');
   const [isSaving, setIsSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setFeedback({ type, text });
@@ -76,19 +77,26 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
   const loadData = async () => {
     if (!tenantId || tenantId === 'all') return;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [sacRes, teamRes, ordersRes] = await Promise.all([
         listTechnicalAssistances(tenantId, fixedOrderId),
         listStoreTeamMembers(tenantId),
         propOrders && propOrders.length > 0 ? Promise.resolve(null) : fetchStoreOrders(tenantId),
       ]);
-      if (sacRes.success) setItems(sacRes.items);
+      if (sacRes.success) {
+        setItems(sacRes.items);
+      } else {
+        setLoadError('Não foi possível carregar os chamados de Assistência Técnica.');
+      }
       if (teamRes.success) {
         setAssemblers(teamRes.members.filter((m) => m.isActive));
       }
       if (ordersRes && ordersRes.success) {
         setOrders(ordersRes.orders);
       }
+    } catch {
+      setLoadError('Falha de conexão ao carregar a Assistência Técnica.');
     } finally {
       setIsLoading(false);
     }
@@ -254,6 +262,22 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
             </div>
             <DollarSign className="w-5 h-5 text-slate-400" />
           </div>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-3.5 text-xs font-bold flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{loadError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={loadData}
+            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            Tentar novamente
+          </button>
         </div>
       )}
 
