@@ -17,6 +17,7 @@ import {
   Tag
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getRolePermissions } from '../../lib/permissions';
 import { 
   ConventionalFurnitureItem, 
   fetchStoreFurniture, 
@@ -30,7 +31,8 @@ interface ConventionalFurnitureViewProps {
 
 export const ConventionalFurnitureView: React.FC<ConventionalFurnitureViewProps> = ({ tenantId }) => {
   const { currentUser } = useApp();
-  const isOwner = !currentUser?.role || currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
+  const perms = getRolePermissions(currentUser?.role);
+  const isOwner = perms.canEditConventionalFurniture;
 
   const [furnitureList, setFurnitureList] = useState<ConventionalFurnitureItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);

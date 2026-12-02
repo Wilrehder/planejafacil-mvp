@@ -1,27 +1,32 @@
 import React, { useState, useRef, useMemo } from 'react';
-import { 
-  Wrench, 
-  MapPin, 
-  Phone, 
-  MessageCircle, 
-  Camera, 
-  CheckCircle2, 
-  Navigation, 
-  Clock, 
-  Calendar, 
-  Check, 
-  AlertCircle, 
-  Loader2, 
+import {
+  Wrench,
+  MapPin,
+  Phone,
+  MessageCircle,
+  Camera,
+  CheckCircle2,
+  Navigation,
+  Clock,
+  Calendar,
+  Check,
+  AlertCircle,
+  Loader2,
   RefreshCw,
   LogOut,
   ChevronRight,
   ShieldCheck,
   User,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Search,
+  FileText,
+  Download
 } from 'lucide-react';
-import { StoreOrder } from '../../types';
+import { StoreOrder, TechnicalAssistance } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { uploadAndAttachOrderDocument, advanceOrderStageOnServer } from '../../lib/erpService';
+import { uploadAndAttachOrderDocument, advanceOrderStageOnServer, getOrderDocumentSignedUrl } from '../../lib/erpService';
+import { listTechnicalAssistances } from '../../lib/afterSalesService';
+import { supabase } from '../../lib/supabase';
 
 interface AssemblerMobileViewProps {
   orders: StoreOrder[];
@@ -30,7 +35,10 @@ interface AssemblerMobileViewProps {
 
 export const AssemblerMobileView: React.FC<AssemblerMobileViewProps> = ({ orders, onRefreshOrders }) => {
   const { currentUser, logout, updateOrder, triggerConfetti } = useApp();
-  const [filterTab, setFilterTab] = useState<'pendentes' | 'concluidas'>('pendentes');
+  const [filterTab, setFilterTab] = useState<'pendentes' | 'concluidas' | 'todos'>('pendentes');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [assistances, setAssistances] = useState<TechnicalAssistance[]>([]);
+  const [downloadingPdfOrderId, setDownloadingPdfOrderId] = useState<string | null>(null);
   const [selectedOrderIdForPhoto, setSelectedOrderIdForPhoto] = useState<string | null>(null);
   const [uploadingOrderId, setUploadingOrderId] = useState<string | null>(null);
   const [finishingOrderId, setFinishingOrderId] = useState<string | null>(null);
@@ -39,17 +47,39 @@ export const AssemblerMobileView: React.FC<AssemblerMobileViewProps> = ({ orders
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Filtragem dos pedidos pertinentes ao montador
+  React.useEffect(() => {
+    if (currentUser?.tenantId) {
+      listTechnicalAssistances(currentUser.tenantId).then((res) => {
+        if (res.success) {
+          setAssistances(
+            res.items.filter(
+              (a) =>
+                a.status !== 'cancelada' &&
+                a.status !== 'concluida' &&
+                (!a.assemblerUserId || a.assemblerUserId === currentUser.userId)
+            )
+          );
+        }
+      });
+    }
+  }, [currentUser?.tenantId, currentUser?.userId]);
+
+  // Filtragem dos pedidos pertinentes ao montador + busca
   const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return orders.filter((o) => {
       const isCompleted = o.currentStage === 'concluido' || o.currentStage === 'entrega_aceite' || o.montagemDone;
-      if (filterTab === 'pendentes') {
-        return !isCompleted;
-      } else {
-        return isCompleted;
-      }
+      const matchesTab =
+        filterTab === 'todos' ? true : filterTab === 'pendentes' ? !isCompleted : isCompleted;
+      const matchesSearch =
+        !q ||
+        (o.orderNumber || o.id).toLowerCase().includes(q) ||
+        o.clientName.toLowerCase().includes(q) ||
+        (o.environment || '').toLowerCase().includes(q) ||
+        (o.city || '').toLowerCase().includes(q);
+      return matchesTab && matchesSearch;
     });
-  }, [orders, filterTab]);
+  }, [orders, filterTab, searchQuery]);
 
   const showToast = (msg: string, isError = false) => {
     if (isError) {
@@ -158,9 +188,52 @@ export const AssemblerMobileView: React.FC<AssemblerMobileViewProps> = ({ orders
     return `https://www.google.com/maps/search/?api=1&query=${fullQuery}`;
   };
 
+  const handleOpenProjectPdf = async (order: StoreOrder) => {
+    setDownloadingPdfOrderId(order.id);
+    try {
+      const targetUuid = order.uuid || order.id;
+      const targetTenantId = order.tenantId || currentUser?.tenantId || '';
+      const projectDoc = order.documents?.find((d) => d.stage === 'projeto' || d.docType === 'projeto');
+      let filePath = projectDoc?.filePath;
+      let fileName = projectDoc?.fileName || order.projectFile || `projeto_${order.orderNumber || order.id}.pdf`;
+
+      if (!filePath && targetTenantId) {
+        const { data: fileList } = await supabase.storage
+          .from('order-documents')
+          .list(`${targetTenantId}/${targetUuid}`);
+        const match = fileList?.find((f) => f.name.startsWith('projeto_')) || fileList?.find((f) => f.name.toLowerCase().endsWith('.pdf'));
+        if (match) {
+          filePath = `${targetTenantId}/${targetUuid}/${match.name}`;
+        }
+      }
+
+      if (!filePath) {
+        showToast('Nenhum PDF de projeto executivo anexado neste pedido.', true);
+        return;
+      }
+
+      const signedUrl = await getOrderDocumentSignedUrl(filePath);
+      if (!signedUrl) {
+        showToast('Não foi possível abrir o PDF do projeto.', true);
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = signedUrl;
+      a.target = '_blank';
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err: any) {
+      showToast(err?.message || 'Erro ao baixar PDF.', true);
+    } finally {
+      setDownloadingPdfOrderId(null);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans select-none pb-24">
-      
+
       {/* Hidden File Input para Câmera Nativa */}
       <input
         type="file"
@@ -222,31 +295,71 @@ export const AssemblerMobileView: React.FC<AssemblerMobileViewProps> = ({ orders
         </div>
       )}
 
-      {/* Filter Tabs (Grandes para Toque Fácil) */}
-      <div className="p-3 bg-slate-950 border-b border-slate-800 grid grid-cols-2 gap-2">
-        <button
-          onClick={() => setFilterTab('pendentes')}
-          className={`py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${
-            filterTab === 'pendentes'
+      {/* Busca Rápida + Filter Tabs */}
+      <div className="p-3 bg-slate-950 border-b border-slate-800 space-y-2.5">
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Pesquisar pedido, cliente ou cidade..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-xs font-bold text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            onClick={() => setFilterTab('pendentes')}
+            className={`py-2.5 rounded-2xl font-black text-[11px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${filterTab === 'pendentes'
               ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20'
               : 'bg-slate-800/80 text-slate-400 hover:text-white'
-          }`}
-        >
-          <Clock className="w-4 h-4" />
-          <span>A Montar ({orders.filter(o => !o.montagemDone && o.currentStage !== 'concluido').length})</span>
-        </button>
+              }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>A Montar ({orders.filter(o => !o.montagemDone && o.currentStage !== 'concluido').length})</span>
+          </button>
 
-        <button
-          onClick={() => setFilterTab('concluidas')}
-          className={`py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${
-            filterTab === 'concluidas'
+          <button
+            onClick={() => setFilterTab('concluidas')}
+            className={`py-2.5 rounded-2xl font-black text-[11px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${filterTab === 'concluidas'
               ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20'
               : 'bg-slate-800/80 text-slate-400 hover:text-white'
-          }`}
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          <span>Finalizadas ({orders.filter(o => o.montagemDone || o.currentStage === 'concluido').length})</span>
-        </button>
+              }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Feitas ({orders.filter(o => o.montagemDone || o.currentStage === 'concluido').length})</span>
+          </button>
+
+          <button
+            onClick={() => setFilterTab('todos')}
+            className={`py-2.5 rounded-2xl font-black text-[11px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${filterTab === 'todos'
+              ? 'bg-sky-500 text-slate-950 shadow-lg shadow-sky-500/20'
+              : 'bg-slate-800/80 text-slate-400 hover:text-white'
+              }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Todos ({orders.length})</span>
+          </button>
+        </div>
+
+        {assistances.length > 0 && (
+          <div className="bg-orange-500/15 border border-orange-500/30 rounded-2xl p-3 space-y-1.5">
+            <div className="text-[11px] font-black uppercase text-orange-300 flex items-center gap-1.5">
+              <Wrench className="w-3.5 h-3.5" /> Assistências Técnicas Agendadas ({assistances.length})
+            </div>
+            {assistances.slice(0, 3).map((a) => (
+              <div key={a.id} className="text-[11px] text-orange-100 flex items-center justify-between gap-2">
+                <span className="truncate font-bold">{a.orderNumber} — {a.clientName}: {a.problemDescription}</span>
+                {a.scheduledDate && (
+                  <span className="text-[10px] font-black bg-orange-500/25 px-2 py-0.5 rounded shrink-0">
+                    {new Date(`${a.scheduledDate}T12:00:00`).toLocaleDateString('pt-BR')}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Lista de Ordens de Montagem */}
@@ -271,7 +384,7 @@ export const AssemblerMobileView: React.FC<AssemblerMobileViewProps> = ({ orders
             const rawPhone = cleanPhoneForCall(order.phone || '');
 
             return (
-              <div 
+              <div
                 key={order.id}
                 className="bg-slate-800/90 rounded-3xl border border-slate-700/80 p-4 space-y-4 shadow-xl overflow-hidden"
               >
@@ -294,11 +407,10 @@ export const AssemblerMobileView: React.FC<AssemblerMobileViewProps> = ({ orders
                     </h3>
                   </div>
 
-                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
-                    isCompleted 
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' 
-                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                  }`}>
+                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${isCompleted
+                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                    }`}>
                     {isCompleted ? 'Montagem Concluída' : 'Na Fila de Montagem'}
                   </span>
                 </div>
@@ -374,8 +486,26 @@ export const AssemblerMobileView: React.FC<AssemblerMobileViewProps> = ({ orders
                   </a>
                 </div>
 
-                {/* Ações de Campo: Foto da Câmera & Concluir */}
+                {/* Ações de Campo: PDF Projeto, Foto da Câmera & Concluir */}
                 <div className="space-y-2 pt-2 border-t-2 border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenProjectPdf(order)}
+                    disabled={downloadingPdfOrderId === order.id}
+                    className="w-full py-2.5 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 text-cyan-200 border border-cyan-500/30 font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    {downloadingPdfOrderId === order.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    <span>
+                      {order.projectFile || order.documents?.some((d) => d.stage === 'projeto')
+                        ? 'Baixar / Ver PDF do Projeto Executivo'
+                        : 'Verificar PDF do Projeto Executivo'}
+                    </span>
+                  </button>
+
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
                     <span>Fotos na Pasta Digital:</span>
                     <span className="font-bold text-white">

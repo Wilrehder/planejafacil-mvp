@@ -32,6 +32,7 @@ import {
   CATEGORY_LABELS,
 } from '../../lib/expenseService';
 import { SalesPerformancePanel } from './SalesPerformancePanel';
+import { getRolePermissions } from '../../lib/permissions';
 
 interface MerchantAnalyticsProps {
   storeId?: string;
@@ -182,9 +183,10 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
   };
 
   const userRole = currentUser?.role || 'store_owner';
-  const isOwnerFinancialView = userRole === 'store_owner' || userRole === 'platform_admin';
+  const perms = getRolePermissions(userRole);
+  const isOwnerFinancialView = perms.canViewFinancialDre;
 
-  // Vendedores e Gerentes veem apenas o painel de desempenho, metas, comissões e relatório mensal (sem DRE/custos confidenciais do Dono)
+  // Vendedores, Gerentes e RH veem apenas o painel de desempenho, metas, comissões e fechamento (sem DRE/custos confidenciais do Dono)
   if (!isOwnerFinancialView) {
     return (
       <div className="space-y-6 text-left">

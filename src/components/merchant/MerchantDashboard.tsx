@@ -32,10 +32,15 @@ import { StoreContractModal } from '../admin/StoreContractModal';
 import { ConventionalFurnitureView } from './ConventionalFurnitureView';
 import { MerchantSettingsView } from './MerchantSettingsView';
 import { MerchantCalendarView } from './MerchantCalendarView';
-import { Wrench, Activity, Users, Package, BarChart2, CreditCard, Share2, FileText, SlidersHorizontal } from 'lucide-react';
+import { MerchantSidebar } from './MerchantSidebar';
+import { MerchantTeamSection } from './MerchantTeamSection';
+import { AfterSalesView } from './AfterSalesView';
+import { SalesPerformancePanel } from './SalesPerformancePanel';
+import { Menu } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { switchDevelopmentStoreSession } from '../../lib/authService';
 import { getTimeGreeting, processExpiredLeadSlas } from '../../lib/teamService';
+import { canAccessMerchantTab, getDefaultMerchantTab, getRolePermissions, STORE_ROLE_META } from '../../lib/permissions';
 
 const STORE_ID_TO_TENANT_UUID: Record<string, string> = {
   'store-mogi': 'b1010000-0000-0000-0000-000000000001',
@@ -69,18 +74,8 @@ export const MerchantDashboard: React.FC = () => {
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('kanban');
   const [sourceFilter, setSourceFilter] = useState<'todos' | 'plataforma' | 'externo'>('todos');
   const [kanbanView, setKanbanView] = useState<'pipeline' | 'resultados'>('pipeline');
-  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-  const moreMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
-        setIsMoreMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [commissionsMonth, setCommissionsMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
   // Modal States
   const [isAddLeadModalOpen, setIsAddLeadModalOpen] = useState(false);
@@ -146,8 +141,16 @@ export const MerchantDashboard: React.FC = () => {
   const activePlan = currentStore.plan;
   const isProPlan = activePlan === 'Pro';
 
-  const isStoreOwner = !currentUser?.role || currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
-  const isStoreAssembler = currentUser?.role === 'store_assembler';
+  const perms = getRolePermissions(currentUser?.role);
+  const isStoreOwner = perms.canViewB2BBilling;
+  const isStoreAssembler = perms.isMobileAssemblerOnly;
+
+  // Redirecionar para aba inicial permitida caso a aba atual não pertença ao perfil
+  useEffect(() => {
+    if (currentUser?.role && !isStoreAssembler && !canAccessMerchantTab(currentUser.role, merchantTab)) {
+      setMerchantTab(getDefaultMerchantTab(currentUser.role));
+    }
+  }, [currentUser?.role, merchantTab, isStoreAssembler]);
 
   useEffect(() => {
     if (isStoreOwner && currentStore && currentStore.id && !currentStore.contractSignedAt) {
@@ -410,287 +413,146 @@ export const MerchantDashboard: React.FC = () => {
     return <AssemblerMobileView orders={orders} onRefreshOrders={syncStoreAuthAndFetch} />;
   }
 
+  const activeTenantUuid =
+    selectedStoreId === 'all'
+      ? (currentUser?.tenantId || currentStore.id)
+      : (STORE_ID_TO_TENANT_UUID[selectedStoreId] || selectedStoreId || currentStore.id);
+
+  const activeRoleMeta =
+    currentUser?.role && currentUser.role !== 'platform_admin'
+      ? STORE_ROLE_META[currentUser.role as keyof typeof STORE_ROLE_META]
+      : null;
+
   return (
-    <div className="min-h-screen bg-slate-50 p-4 sm:p-8 space-y-6 font-sans">
-      {currentUser?.fullName && (
-        <div className="flex items-center justify-between px-1">
-          <h1 className="text-lg sm:text-xl font-black text-[#1B2B48] tracking-tight">
-            {getTimeGreeting()}, {currentUser.fullName.split(' ')[0]}
-          </h1>
-        </div>
-      )}
+    <div className="min-h-screen bg-slate-50 flex">
+      <MerchantSidebar
+        activeTab={merchantTab}
+        onSelectTab={setMerchantTab}
+        onOpenB2BInvoices={() => setIsFinancialModalOpen(true)}
+        onOpenB2BContract={() => setIsViewContractModalOpen(true)}
+        userRole={currentUser?.role}
+        storeName={currentStore.name}
+        contractSigned={!!currentStore.contractSignedAt}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+      />
 
-      {/* SELETOR PRINCIPAL DE MÓDULO: NAVEGAÇÃO REFINADA E PROFISSIONAL */}
-      <div className="bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        
-        {/* NAVEGAÇÃO DOS MÓDULOS */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {/* 1. CRM */}
-          <button
-            onClick={() => {
-              setMerchantTab('dashboard');
-              setIsMoreMenuOpen(false);
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              merchantTab === 'dashboard' || (!['erp', 'agenda', 'analytics', 'meta', 'moveis_convencionais', 'settings'].includes(merchantTab))
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5 text-blue-500" />
-            <span>CRM</span>
-          </button>
-
-          {/* 2. ERP */}
-          <button
-            onClick={() => {
-              setMerchantTab('erp');
-              setIsMoreMenuOpen(false);
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              merchantTab === 'erp'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 text-emerald-500" />
-            <span>ERP</span>
-          </button>
-
-          {/* 3. AGENDA */}
-          <button
-            onClick={() => {
-              setMerchantTab('agenda');
-              setIsMoreMenuOpen(false);
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              merchantTab === 'agenda'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5 text-sky-500" />
-            <span>Agenda</span>
-          </button>
-
-          {/* 3. MÓVEIS CONVENCIONAIS */}
-          <button
-            onClick={() => {
-              setMerchantTab('moveis_convencionais');
-              setIsMoreMenuOpen(false);
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              merchantTab === 'moveis_convencionais'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Armchair className="w-3.5 h-3.5 text-amber-500" />
-            <span>Móveis Convencionais</span>
-          </button>
-
-          {/* 4. ANALYTICS */}
-          <button
-            onClick={() => {
-              setMerchantTab('analytics');
-              setIsMoreMenuOpen(false);
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
-              merchantTab === 'analytics'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <BarChart2 className="w-3.5 h-3.5 text-purple-500" />
-            <span>{currentUser?.role === 'store_operator' ? 'Metas & Comissão' : 'Analytics'}</span>
-          </button>
-
-          {/* 5. META OMNI-CHANNEL (DESABILITADO PARA LOJISTA PARCEIRO) */}
-          <button
-            type="button"
-            disabled
-            title="Módulo Meta Omni-Channel temporariamente indisponível para lojistas parceiros"
-            className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed bg-slate-100/80 text-slate-400 border border-slate-200/90 opacity-60 shrink-0 select-none shadow-none"
-          >
-            <Share2 className="w-3.5 h-3.5 text-slate-400" />
-            <span>Meta Omni-Channel</span>
-            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-slate-200/80 text-slate-500">
-              Indisponível
-            </span>
-          </button>
-
-          {/* 6. MENU "MAIS" (MÓDULOS SECUNDÁRIOS E CONFIGURAÇÕES) */}
-          <div className="relative" ref={moreMenuRef}>
+      <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6 font-sans">
+        {/* CABEÇALHO LIMPO E DEPARTAMENTAL */}
+        <div className="bg-white p-3.5 sm:px-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
             <button
-              onClick={() => setIsMoreMenuOpen(!isMoreMenuOpen)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 border ${
-                ['meta', 'settings'].includes(merchantTab)
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                  : isMoreMenuOpen
-                    ? 'bg-slate-100 text-slate-900 border-slate-300'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200/80'
-              }`}
+              type="button"
+              onClick={() => setIsMobileSidebarOpen(true)}
+              className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+              aria-label="Abrir menu"
             >
-              <span>Mais</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate-180' : ''}`} />
+              <Menu className="w-5 h-5" />
             </button>
+            <div>
+              {currentUser?.fullName ? (
+                <h1 className="text-base sm:text-lg font-black text-[#1B2B48] tracking-tight flex items-center gap-2 flex-wrap">
+                  <span>{getTimeGreeting()}, {currentUser.fullName.split(' ')[0]}</span>
+                  {activeRoleMeta && (
+                    <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${activeRoleMeta.badgeClass}`}>
+                      {activeRoleMeta.shortLabel}
+                    </span>
+                  )}
+                </h1>
+              ) : (
+                <h1 className="text-base sm:text-lg font-black text-[#1B2B48] tracking-tight">Painel da Loja</h1>
+              )}
+            </div>
+          </div>
 
-            {isMoreMenuOpen && (
-              <div className="absolute left-0 top-full mt-1.5 z-40 bg-white border border-slate-200 rounded-2xl shadow-xl w-60 p-1.5 space-y-0.5 animate-in fade-in zoom-in-95">
-                <button
-                  type="button"
-                  disabled
-                  title="Módulo Meta Omni-Channel temporariamente indisponível para lojistas parceiros"
-                  className="w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between opacity-60 cursor-not-allowed text-slate-400 bg-slate-50/70 transition-colors text-left"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Share2 className="w-4 h-4 text-slate-400" />
-                    <span>Meta Omni-Channel</span>
-                  </div>
-                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-slate-200 text-slate-500">
-                    Indisponível
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setMerchantTab('settings');
-                    setIsMoreMenuOpen(false);
-                  }}
-                  className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition-colors text-left cursor-pointer ${
-                    merchantTab === 'settings' ? 'bg-slate-100 text-slate-900 font-bold' : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-4 h-4 text-emerald-600" />
-                  <span>Configurações & Taxas</span>
-                </button>
-
-                {isStoreOwner && (
-                  <>
-                    <div className="border-t border-slate-100 my-1" />
-
-                    <button
-                      onClick={() => {
-                        setIsFinancialModalOpen(true);
-                        setIsMoreMenuOpen(false);
-                      }}
-                      className="w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-slate-700 hover:bg-slate-50 transition-colors text-left cursor-pointer"
-                    >
-                      <CreditCard className="w-4 h-4 text-emerald-600" />
-                      <span>Faturas B2B</span>
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setIsViewContractModalOpen(true);
-                        setIsMoreMenuOpen(false);
-                      }}
-                      className="w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-slate-700 hover:bg-slate-50 transition-colors text-left cursor-pointer"
-                    >
-                      <FileText className="w-4 h-4 text-blue-600" />
-                      <span>{currentStore.contractSignedAt ? 'Meu Contrato B2B ✓' : 'Assinar Contrato B2B ⚠️'}</span>
-                    </button>
-                  </>
-                )}
+          {/* IDENTIFICAÇÃO DA LOJA E ATUALIZAÇÃO */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {isMultiStoreOwner ? (
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                <StoreIcon className="w-3.5 h-3.5 text-emerald-600" />
+                <div className="flex flex-col">
+                  <span className="text-[9px] font-bold uppercase text-slate-400">Unidade:</span>
+                  <select
+                    value={selectedStoreId}
+                    onChange={(e) => setSelectedStoreId(e.target.value)}
+                    className="text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer pr-1"
+                  >
+                    <option value="all">Todas as Unidades (Consolidado)</option>
+                    {ownedStores.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.city})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold py-1.5 px-3 rounded-xl flex items-center gap-2">
+                <StoreIcon className="w-3.5 h-3.5 text-emerald-600" />
+                <span className="font-bold text-slate-900">{currentStore.name}</span>
+                <span className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded-md ${
+                  isProPlan 
+                    ? 'bg-amber-100 text-amber-800 border border-amber-300' 
+                    : 'bg-slate-200 text-slate-700'
+                }`}>
+                  {isProPlan ? 'Pro ⭐' : 'Básico'}
+                </span>
               </div>
             )}
+
+            <button
+              onClick={syncStoreAuthAndFetch}
+              disabled={loadingRealLeads}
+              title="Sincronizar dados em tempo real"
+              className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-slate-600 transition-colors flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingRealLeads ? 'animate-spin text-emerald-600' : ''}`} />
+            </button>
           </div>
         </div>
 
-        {/* IDENTIFICAÇÃO DA LOJA E ATUALIZAÇÃO */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          {isMultiStoreOwner ? (
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
-              <StoreIcon className="w-3.5 h-3.5 text-emerald-600" />
-              <div className="flex flex-col">
-                <span className="text-[9px] font-bold uppercase text-slate-400">Unidade:</span>
-                <select
-                  value={selectedStoreId}
-                  onChange={(e) => setSelectedStoreId(e.target.value)}
-                  className="text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer pr-1"
-                >
-                  <option value="all">Todas as Unidades (Consolidado)</option>
-                  {ownedStores.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.city})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          ) : (
-            <div className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold py-1.5 px-3 rounded-xl flex items-center gap-2">
-              <StoreIcon className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="font-bold text-slate-900">{currentStore.name}</span>
-              <span className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded-md ${
-                isProPlan 
-                  ? 'bg-amber-100 text-amber-800 border border-amber-300' 
-                  : 'bg-slate-200 text-slate-700'
-              }`}>
-                {isProPlan ? 'Pro ⭐' : 'Básico'}
-              </span>
-            </div>
-          )}
-
-          <button
-            onClick={syncStoreAuthAndFetch}
-            disabled={loadingRealLeads}
-            title="Sincronizar dados em tempo real"
-            className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-slate-600 transition-colors flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingRealLeads ? 'animate-spin text-emerald-600' : ''}`} />
-          </button>
-        </div>
-
-      </div>
-
-      {merchantTab === 'meta' ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-md mx-auto my-12 shadow-sm space-y-3">
-          <div className="w-12 h-12 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto border border-slate-200">
-            <Lock className="w-6 h-6" />
-          </div>
-          <h3 className="text-base font-bold text-slate-800">Módulo Meta Omni-Channel Indisponível</h3>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            A integração com Meta (Instagram, Facebook e WhatsApp) está temporariamente indisponível para lojistas parceiros.
-          </p>
-          <button
-            onClick={() => setMerchantTab('dashboard')}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-colors"
-          >
-            Voltar para o CRM
-          </button>
-        </div>
-      ) : merchantTab === 'settings' ? (
-        <MerchantSettingsView
-          tenantId={
-            selectedStoreId === 'all'
-              ? (currentUser?.tenantId || currentStore.id)
-              : (STORE_ID_TO_TENANT_UUID[selectedStoreId] || selectedStoreId || currentStore.id)
-          }
+      {merchantTab === 'settings' && perms.canViewCommercialSettings ? (
+        <MerchantSettingsView tenantId={activeTenantUuid} />
+      ) : merchantTab === 'equipe' && perms.canViewTeam ? (
+        <MerchantTeamSection
+          tenantId={activeTenantUuid}
+          userRole={currentUser?.role || 'store_owner'}
+          mode="equipe"
         />
-      ) : merchantTab === 'moveis_convencionais' ? (
-        <ConventionalFurnitureView
-          tenantId={
-            selectedStoreId === 'all'
-              ? (currentUser?.tenantId || currentStore.id)
-              : (STORE_ID_TO_TENANT_UUID[selectedStoreId] || selectedStoreId || currentStore.id)
-          }
+      ) : merchantTab === 'fila' && perms.canManageLeadQueue ? (
+        <MerchantTeamSection
+          tenantId={activeTenantUuid}
+          userRole={currentUser?.role || 'store_owner'}
+          mode="fila"
         />
-      ) : merchantTab === 'erp' ? (
+      ) : merchantTab === 'assistencia' && perms.canManageTechnicalAssistance ? (
+        <AfterSalesView
+          tenantId={activeTenantUuid}
+          orders={orders}
+          canManage={perms.canManageTechnicalAssistance}
+          onAssistanceSaved={syncStoreAuthAndFetch}
+        />
+      ) : merchantTab === 'comissoes' && perms.canViewCommissionsPanel ? (
+        <SalesPerformancePanel
+          tenantId={activeTenantUuid}
+          month={commissionsMonth}
+          onMonthChange={setCommissionsMonth}
+          userId={currentUser?.userId}
+          userRole={currentUser?.role || 'store_owner'}
+        />
+      ) : merchantTab === 'moveis_convencionais' && perms.canViewConventionalFurniture ? (
+        <ConventionalFurnitureView tenantId={activeTenantUuid} />
+      ) : merchantTab === 'erp' && perms.canViewErp ? (
         <MerchantERP merchantPlan={activePlan} storeId={selectedStoreId} />
-      ) : merchantTab === 'agenda' ? (
+      ) : merchantTab === 'agenda' && perms.canViewAgenda ? (
         <MerchantCalendarView
-          tenantId={
-            selectedStoreId === 'all'
-              ? (currentUser?.tenantId || currentStore.id)
-              : (STORE_ID_TO_TENANT_UUID[selectedStoreId] || selectedStoreId || currentStore.id)
-          }
+          tenantId={activeTenantUuid}
           storeName={currentStore.name}
           userId={currentUser?.userId}
           userRole={currentUser?.role || 'store_owner'}
         />
-      ) : merchantTab === 'analytics' ? (
-        (isProPlan || currentUser?.role === 'store_operator' || currentUser?.role === 'store_manager') ? <MerchantAnalytics storeId={selectedStoreId === 'all' ? 'all' : (currentUser?.tenantId || currentStore.id)} /> : (
+      ) : merchantTab === 'analytics' && perms.canViewFinancialDre ? (
+        isProPlan ? <MerchantAnalytics storeId={selectedStoreId === 'all' ? 'all' : (currentUser?.tenantId || currentStore.id)} /> : (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-3xl mx-auto my-8 shadow-sm">
             <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-amber-200">
               <Lock className="w-8 h-8" />
@@ -709,7 +571,7 @@ export const MerchantDashboard: React.FC = () => {
             </p>
           </div>
         )
-      ) : (
+      ) : perms.canViewCrm ? (
         <div className="space-y-6">
       {/* Cards Minimalistas de Desempenho e Faturamento de Performance (Pay-Per-Lead) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1115,6 +977,14 @@ export const MerchantDashboard: React.FC = () => {
 
       </div>
         </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-md mx-auto my-12 shadow-sm space-y-3">
+          <Lock className="w-8 h-8 text-slate-400 mx-auto" />
+          <h3 className="text-base font-bold text-slate-800">Acesso Restrito ao Perfil</h3>
+          <p className="text-xs text-slate-500">
+            Selecione um dos módulos disponíveis para o seu perfil no menu lateral.
+          </p>
+        </div>
       )}
 
       {/* ========================================================================= */}
@@ -1311,6 +1181,7 @@ export const MerchantDashboard: React.FC = () => {
         />
       )}
 
+      </div>
     </div>
   );
 };

@@ -58,7 +58,7 @@ export interface SimulatorState {
 }
 
 export type AdminTab = 'finance' | 'routing' | 'stores' | 'radar' | 'settings';
-export type MerchantTab = 'dashboard' | 'leads' | 'erp' | 'agenda' | 'analytics' | 'settings' | 'meta' | 'moveis_convencionais';
+export type MerchantTab = 'dashboard' | 'leads' | 'fila' | 'erp' | 'agenda' | 'assistencia' | 'equipe' | 'comissoes' | 'analytics' | 'settings' | 'meta' | 'moveis_convencionais';
 export type LeadStatus = 'novo' | 'em_atendimento' | 'orcado' | 'em_acompanhamento' | 'convertido' | 'perdido';
 
 export type OrderStage = 'formalizacao_contratual' | 'medicao' | 'projeto_aprovacao' | 'producao' | 'montagem' | 'entrega_aceite' | 'concluido';
@@ -663,7 +663,96 @@ export interface AdminBillingHubData {
   stores: StoreBillingCycle[];
 }
 
-export type StoreUserRole = 'store_owner' | 'store_manager' | 'store_operator' | 'store_assembler';
+export type StoreUserRole =
+  | 'store_owner'
+  | 'store_manager'
+  | 'store_operator'
+  | 'store_after_sales'
+  | 'store_hr'
+  | 'store_projects'
+  | 'store_assembler';
+
+export interface EmployeeProfile {
+  registrationNumber?: string;
+  admissionDate?: string;
+  contractType?: string;
+  hasCin?: boolean;
+  birthDate?: string;
+  nationality?: string;
+  birthPlace?: string;
+  rg?: string;
+  rgIssuer?: string;
+  rgIssueDate?: string;
+  cnhNumber?: string;
+  cnhCategory?: string;
+  cnhExpiryDate?: string;
+  gender?: string;
+  raceColor?: string;
+  maritalStatus?: string;
+  spouseName?: string;
+  childrenUnder14?: number;
+  isSmoker?: boolean;
+  hasDisability?: boolean;
+  employmentType?: string;
+  educationLevel?: string;
+  academicMajor?: string;
+  fatherName?: string;
+  fatherNationality?: string;
+  motherName?: string;
+  motherNationality?: string;
+  personalEmail?: string;
+  phone?: string;
+  mobilePhone?: string;
+  emergencyPhone?: string;
+  emergencyContactName?: string;
+  cep?: string;
+  street?: string;
+  streetNumber?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  stateUf?: string;
+  bankName?: string;
+  bankAgency?: string;
+  bankAccount?: string;
+  bankAccountType?: string;
+  pixKey?: string;
+  ctpsNumber?: string;
+  ctpsSeries?: string;
+  ctpsUf?: string;
+  ctpsIssueDate?: string;
+  militaryCertificate?: string;
+  pisPasep?: string;
+  voterTitle?: string;
+  voterZone?: string;
+  voterSection?: string;
+  voterIssueDate?: string;
+  unionContributionPaid?: boolean;
+  unionName?: string;
+}
+
+export interface TechnicalAssistance {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  orderNumber: string;
+  clientName: string;
+  clientPhone?: string;
+  address?: string;
+  complaintDate: string;
+  problemDescription: string;
+  scheduledDate?: string | null;
+  completedAt?: string | null;
+  assemblerUserId?: string | null;
+  assemblerName?: string | null;
+  assemblerCost: number;
+  serviceNotes?: string | null;
+  status: 'aberta' | 'agendada' | 'concluida' | 'cancelada';
+  expenseId?: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
 
 export interface PlanModulesConfig {
   crm: boolean;

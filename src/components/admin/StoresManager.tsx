@@ -30,7 +30,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { STORE_PLANS } from '../../data/mockData';
-import { Store } from '../../types';
+import { Store, StoreUserRole } from '../../types';
+import { STORE_ROLE_META } from '../../lib/permissions';
 import { saveStoreAndSubscription, setStoreSuspension } from '../../lib/financialService';
 import { provisionStoreAndUser, createStoreUser, fetchAllAvailableUsers, AvailableUser } from '../../lib/authService';
 import { lookupCep } from '../../lib/cepService';
@@ -81,7 +82,7 @@ export const StoresManager: React.FC = () => {
     existingUserId: string;
     name: string;
     email: string;
-    role: 'store_owner' | 'store_operator' | 'store_assembler';
+    role: StoreUserRole;
     tempPassword: string;
   }
 
@@ -1481,7 +1482,7 @@ export const StoresManager: React.FC = () => {
                             <option value="">-- Selecione um usuário cadastrado --</option>
                             {availableUsers.map((u) => (
                               <option key={u.id} value={u.id}>
-                                {u.fullName} ({u.email}) — {u.role === 'platform_admin' ? '🛡️ Dono do SaaS' : u.role}
+                                {u.fullName} ({u.email}) — {u.role === 'platform_admin' ? '🛡️ Dono do SaaS' : (STORE_ROLE_META[u.role as StoreUserRole]?.label || u.role)}
                               </option>
                             ))}
                           </select>

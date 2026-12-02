@@ -31,6 +31,9 @@ import {
 } from '../../lib/authService';
 import { STORE_ID_TO_TENANT_UUID } from '../../lib/crmService';
 import { StoreUserRole } from '../../types';
+import { STORE_ROLES, STORE_ROLE_META } from '../../lib/permissions';
+import { listStoreTeamMembers, StoreTeamMember } from '../../lib/teamService';
+import { EmployeeFormModal } from '../merchant/EmployeeFormModal';
 
 interface StoreUsersModalProps {
   isOpen: boolean;
@@ -46,10 +49,11 @@ interface StoreUsersModalProps {
 export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClose, store }) => {
   const [users, setUsers] = useState<StoreUserSummary[]>([]);
   const [planTier, setPlanTier] = useState<'basic' | 'pro'>('basic');
-  const [maxUsers, setMaxUsers] = useState<number>(1);
+  const [maxUsers, setMaxUsers] = useState<number>(10);
   const [activeUsersCount, setActiveUsersCount] = useState<number>(0);
-  const [extraUsersCount, setExtraUsersCount] = useState<number>(0);
-  const [extraUserPrice, setExtraUserPrice] = useState<number>(39.90);
+  const [teamMembers, setTeamMembers] = useState<StoreTeamMember[]>([]);
+  const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
+  const [editingTeamMember, setEditingTeamMember] = useState<StoreTeamMember | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -75,14 +79,18 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const res = await fetchStoreUsersAndLimit(tenantUuid);
+      const [res, teamRes] = await Promise.all([
+        fetchStoreUsersAndLimit(tenantUuid),
+        listStoreTeamMembers(tenantUuid),
+      ]);
       if (res && res.success) {
         setUsers(res.users || []);
         setPlanTier(res.planTier || (store.plan?.toLowerCase() === 'pro' ? 'pro' : 'basic'));
-        setMaxUsers(Number(res.maxUsers) || (store.plan?.toLowerCase() === 'pro' ? 3 : 1));
+        setMaxUsers(Number(res.maxUsers) || 10);
         setActiveUsersCount(Number(res.activeUsersCount) || 0);
-        setExtraUsersCount(Number(res.extraUsersCount) || 0);
-        setExtraUserPrice(Number(res.extraUserPrice) || 39.90);
+      }
+      if (teamRes.success) {
+        setTeamMembers(teamRes.members);
       }
 
       // Carrega usuários gerais disponíveis para vinculação
@@ -117,7 +125,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
     setIsSubmittingUser(true);
 
     try {
-      const result = await createStoreUser({
+      await createStoreUser({
         tenantId: tenantUuid,
         email: newEmail.trim().toLowerCase(),
         fullName: newName.trim(),
@@ -126,11 +134,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
         allowExtra: true,
       });
 
-      if (result && result.is_extra) {
-        setSuccessMessage(`Acesso adicional criado para "${newName}"! O valor de R$ ${extraUserPrice.toFixed(2).replace('.', ',')}/mês será adicionado à fatura.`);
-      } else {
-        setSuccessMessage(`Usuário "${newName}" adicionado com sucesso dentro da cota do plano.`);
-      }
+      setSuccessMessage(`Usuário "${newName}" adicionado/vinculado com sucesso (Admin Plataforma).`);
 
       setIsAddingUser(false);
       setNewEmail('');
@@ -174,33 +178,19 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
   };
 
   const getRoleBadge = (role: string) => {
-    switch (role) {
-      case 'store_owner':
-        return (
-          <span className="px-2.5 py-1 rounded-full text-xs font-black uppercase bg-purple-100 text-purple-800 border border-purple-200 flex items-center gap-1.5">
-            <User className="w-3.5 h-3.5 text-purple-600" /> Dono da Loja
-          </span>
-        );
-      case 'store_manager':
-        return (
-          <span className="px-2.5 py-1 rounded-full text-xs font-black uppercase bg-indigo-100 text-indigo-800 border border-indigo-200 flex items-center gap-1.5">
-            <User className="w-3.5 h-3.5 text-indigo-600" /> Gerente
-          </span>
-        );
-      case 'store_assembler':
-        return (
-          <span className="px-2.5 py-1 rounded-full text-xs font-black uppercase bg-amber-100 text-amber-900 border border-amber-200 flex items-center gap-1.5">
-            <Wrench className="w-3.5 h-3.5 text-amber-700" /> Montador (Mobile ERP)
-          </span>
-        );
-      case 'store_operator':
-      default:
-        return (
-          <span className="px-2.5 py-1 rounded-full text-xs font-black uppercase bg-blue-100 text-blue-900 border border-blue-200 flex items-center gap-1.5">
-            <Briefcase className="w-3.5 h-3.5 text-blue-700" /> Vendedor (CRM)
-          </span>
-        );
+    const meta = STORE_ROLE_META[role as StoreUserRole];
+    if (meta) {
+      return (
+        <span className={`px-2.5 py-1 rounded-full text-[11px] font-black uppercase border inline-flex items-center gap-1.5 ${meta.badgeClass}`}>
+          <Shield className="w-3 h-3" /> {meta.label}
+        </span>
+      );
     }
+    return (
+      <span className="px-2.5 py-1 rounded-full text-[11px] font-black uppercase bg-slate-100 text-slate-800 border border-slate-200 inline-flex items-center gap-1.5">
+        <User className="w-3 h-3" /> {role}
+      </span>
+    );
   };
 
   return (
@@ -231,31 +221,45 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
               </span>
             </h3>
             <p className="text-xs text-slate-500 font-medium mt-1">
-              {store.city} • Gerencie permissões de Gerente, Vendedores e Montadores com cobrança automática de acessos extras.
+              {store.city} • Gerencie os 7 perfis da loja com ficha cadastral completa e cota padrão de até 10 usuários.
             </p>
           </div>
 
           {!isAddingUser && (
-            <button
-              onClick={() => setIsAddingUser(true)}
-              className="px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Criar Novo Acesso</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTeamMember(null);
+                  setIsEmployeeModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Ficha Completa (RH)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAddingUser(true)}
+                className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Vincular / Acesso Rápido</span>
+              </button>
+            </div>
           )}
         </div>
 
-        {/* Metrics Grid (Cota, Usuários Ativos e Extras) */}
+        {/* Metrics Grid (Cota 10 Usuários & Governança) */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
               <Shield className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-slate-500 uppercase block">Cota do Plano</span>
-              <span className="text-lg font-black text-slate-900">{maxUsers} {maxUsers === 1 ? 'Acesso Incluído' : 'Acessos Incluídos'}</span>
-              <span className="text-[10px] text-slate-400 block">Sem custo adicional</span>
+              <span className="text-[11px] font-bold text-slate-500 uppercase block">Cota Padrão da Loja</span>
+              <span className="text-lg font-black text-slate-900">{maxUsers} Acessos Ativos</span>
+              <span className="text-[10px] text-slate-400 block">Dono e RH cadastram até {maxUsers}</span>
             </div>
           </div>
 
@@ -267,24 +271,20 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
               <span className="text-[11px] font-bold text-slate-500 uppercase block">Acessos Ativos</span>
               <span className="text-lg font-black text-slate-900">{activeUsersCount} de {maxUsers} em uso</span>
               <span className="text-[10px] text-slate-400 block">
-                {activeUsersCount <= maxUsers ? 'Dentro do limite do plano' : `${extraUsersCount} usuário(s) extra(s)`}
+                {activeUsersCount < maxUsers ? 'Dentro do limite da loja' : 'Acima de 10: exclusivo Dono do App'}
               </span>
             </div>
           </div>
 
           <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
-              <DollarSign className="w-5 h-5" />
+              <UserCheck className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-emerald-700 uppercase block">Acessos Adicionais</span>
-              <span className="text-lg font-black text-emerald-900">
-                {extraUsersCount > 0 
-                  ? `+ R$ ${(extraUsersCount * extraUserPrice).toFixed(2).replace('.', ',')}/mês`
-                  : `R$ ${extraUserPrice.toFixed(2).replace('.', ',')}/mês por extra`}
-              </span>
+              <span className="text-[11px] font-bold text-emerald-700 uppercase block">Governança</span>
+              <span className="text-sm font-black text-emerald-900">Sem cobrança extra</span>
               <span className="text-[10px] text-emerald-600 block">
-                {extraUsersCount > 0 ? `${extraUsersCount} extra(s) faturado(s)` : 'Nenhum extra faturado'}
+                Dono do App pode liberar acima de {maxUsers}
               </span>
             </div>
           </div>
@@ -391,12 +391,12 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
             </div>
 
             {willBeExtra && (
-              <div className="p-3.5 rounded-xl bg-amber-100/80 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-black">Cobrança de Acesso Adicional:</span>
+                  <span className="font-black">Liberação Acima de {maxUsers} Acessos (Dono do App):</span>
                   <span className="block mt-0.5">
-                    A cota contratual desta loja ({maxUsers} acesso(s)) já foi atingida. Este novo usuário será registrado como <strong>Acesso Adicional</strong> e adicionará <strong>R$ {extraUserPrice.toFixed(2).replace('.', ',')}/mês</strong> à fatura mensal desta loja parceira.
+                    Esta loja já possui {activeUsersCount} usuário(s) ativo(s). Como administrador da plataforma, você está autorizado a liberar novos acessos sem bloqueio.
                   </span>
                 </div>
               </div>
@@ -450,10 +450,11 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
                       onChange={(e) => setNewRole(e.target.value as StoreUserRole)}
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
-                      <option value="store_owner">👑 Dono da Loja (Acesso Total)</option>
-                      <option value="store_manager">📋 Gerente (Equipe, Contratos e Fila)</option>
-                      <option value="store_operator">💼 Vendedor (Seus Leads e Metas)</option>
-                      <option value="store_assembler">🛠️ Montador (Interface Mobile ERP)</option>
+                      {STORE_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {STORE_ROLE_META[r].label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -492,10 +493,11 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
                       onChange={(e) => setNewRole(e.target.value as StoreUserRole)}
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
-                      <option value="store_owner">👑 Dono da Loja (Acesso Total)</option>
-                      <option value="store_manager">📋 Gerente (Equipe, Contratos e Fila)</option>
-                      <option value="store_operator">💼 Vendedor (Seus Leads e Metas)</option>
-                      <option value="store_assembler">🛠️ Montador (Interface Mobile ERP)</option>
+                      {STORE_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {STORE_ROLE_META[r].label}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -632,18 +634,38 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
                           )}
                         </td>
                         <td className="py-3.5 px-4">
-                          {isExtraUser ? (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-100 text-emerald-900 border border-emerald-200">
-                              Extra (+ R$ {extraUserPrice.toFixed(2).replace('.', ',')}/mês)
+                          {index >= maxUsers && u.isActive ? (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-blue-100 text-blue-900 border border-blue-200">
+                              Liberado pelo Admin
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-200">
-                              Incluso no Plano
+                              Cota Padrão (Até {maxUsers})
                             </span>
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const found = teamMembers.find((m) => m.userId === u.id) || {
+                                  userId: u.id,
+                                  fullName: u.fullName,
+                                  email: u.email,
+                                  role: u.role,
+                                  isActive: u.isActive,
+                                  monthlyGoal: 0,
+                                  commissionPct: 0,
+                                  isInLeadQueue: u.role === 'store_operator',
+                                };
+                                setEditingTeamMember(found);
+                                setIsEmployeeModalOpen(true);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
+                            >
+                              Ficha RH
+                            </button>
                             <button
                               onClick={() => {
                                 setResettingUserId(u.id);
@@ -689,7 +711,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
         )}
 
         <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
-          <span>Acessos adicionais são somados automaticamente na fatura mensal do lojista.</span>
+          <span>Até 10 usuários ativos: Dono da Loja, RH ou Dono do App. A partir de 10, exclusivo do Dono do App.</span>
           <button
             onClick={onClose}
             className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer"
@@ -699,6 +721,20 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
         </div>
 
       </div>
+
+      <EmployeeFormModal
+        isOpen={isEmployeeModalOpen}
+        onClose={() => setIsEmployeeModalOpen(false)}
+        tenantId={tenantUuid}
+        userRole="platform_admin"
+        editingMember={editingTeamMember}
+        existingMembers={teamMembers}
+        onSaved={(msg) => {
+          setSuccessMessage(msg);
+          loadData();
+        }}
+        onError={(msg) => setErrorMessage(msg)}
+      />
     </div>
   );
 };

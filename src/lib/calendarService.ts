@@ -4,6 +4,7 @@ export type CalendarEventKind =
   | 'visita'
   | 'entrega'
   | 'montagem'
+  | 'assistencia'
   | 'aniversario_cliente'
   | 'aniversario_equipe'
   | 'conta_pagar';
@@ -151,3 +152,4 @@ export async function scheduleOrderLogistics(params: {
     return { success: false, error: err.message };
   }
 }
+

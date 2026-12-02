@@ -19,6 +19,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getRolePermissions } from '../../lib/permissions';
 import { parsePromobXML, PromobProjectData } from '../../lib/promobParser';
 import { CommercialProposal } from '../../types';
 
@@ -48,8 +49,9 @@ export const PromobViewerModal: React.FC<PromobViewerModalProps> = ({
   rawXmlContent: initialRawXmlContent,
 }) => {
   const { currentUser } = useApp();
-  const isManagerOrOwner = currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
-  const isOwner = isManagerOrOwner;
+  const perms = getRolePermissions(currentUser?.role);
+  const isManagerOrOwner = perms.canViewPromobCosts;
+  const isOwner = perms.canViewPromobCosts;
 
   const [loading, setLoading] = useState(false);
   const [rawXml, setRawXml] = useState<string>(initialRawXmlContent || '');

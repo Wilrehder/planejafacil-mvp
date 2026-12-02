@@ -46,6 +46,8 @@ import {
   generateContractPdfBlob,
   ensureOrderSignedContractArchived
 } from '../../lib/customerContractService';
+import { getRolePermissions } from '../../lib/permissions';
+import { AfterSalesView } from './AfterSalesView';
 
 interface OrderDetailViewProps {
   order: StoreOrder;
@@ -53,7 +55,7 @@ interface OrderDetailViewProps {
   onOrderUpdated?: () => void;
 }
 
-type TabType = 'geral' | 'etapas' | 'documentos' | 'historico';
+type TabType = 'geral' | 'etapas' | 'documentos' | 'assistencia' | 'historico';
 
 const STAGES: {
   key: OrderStage;
@@ -114,7 +116,9 @@ const STAGES: {
 ];
 
 export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack, onOrderUpdated }) => {
-  const { updateOrder } = useApp();
+  const { updateOrder, currentUser } = useApp();
+  const perms = getRolePermissions(currentUser?.role);
+  const isProjectsLiberator = currentUser?.role === 'store_projects';
 
   const [activeTab, setActiveTab] = useState<TabType>('geral');
   const [selectedStageIndex, setSelectedStageIndex] = useState<number>(0);
@@ -1099,8 +1103,38 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
         </div>
       </div>
 
-      {/* NAVEGAÇÃO ENTRE AS 4 ABAS */}
-      <div className="flex items-center gap-2 border-b border-slate-200/90 pb-px">
+      {/* Destaque rápido para o Gerente de Projetos (Liberador) anexar o Projeto Executivo */}
+      {(isProjectsLiberator || (perms.canUploadExecutiveProject && !projectFileName)) && (
+        <div className="bg-cyan-50 border border-cyan-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-cyan-600 text-white flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-xs font-black uppercase text-cyan-950">
+                Projeto Executivo (Liberador)
+              </h4>
+              <p className="text-xs text-cyan-800">
+                {projectFileName
+                  ? `Arquivo atual: ${projectFileName}`
+                  : 'Nenhum PDF de Projeto Executivo anexado neste pedido ainda.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => triggerFileInput('projeto')}
+            disabled={uploadingStage === 'projeto'}
+            className="px-4 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            <Upload className="w-4 h-4" />
+            <span>{projectFileName ? 'Substituir PDF Executivo' : 'Anexar PDF do Projeto Executivo'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* NAVEGAÇÃO ENTRE AS ABAS */}
+      <div className="flex items-center gap-2 border-b border-slate-200/90 pb-px overflow-x-auto">
         <button
           onClick={() => setActiveTab('geral')}
           className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all border-b-2 cursor-pointer flex items-center gap-2 ${
@@ -1141,6 +1175,18 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
           <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
             {localDocuments.length + (isContractSigned ? 1 : 0)}
           </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('assistencia')}
+          className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all border-b-2 cursor-pointer flex items-center gap-2 shrink-0 ${
+            activeTab === 'assistencia'
+              ? 'text-orange-700 border-orange-600 bg-white shadow-2xs'
+              : 'text-slate-500 border-transparent hover:text-slate-800 hover:bg-slate-50'
+          }`}
+        >
+          <Wrench className="w-4 h-4" />
+          <span>Assistência Técnica (SAC)</span>
         </button>
 
         <button
@@ -2375,6 +2421,18 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
           </div>
 
         </div>
+      )}
+
+      {/* CONTEÚDO DA ABA: ASSISTÊNCIA TÉCNICA (PÓS-VENDA / SAC) */}
+      {activeTab === 'assistencia' && (
+        <AfterSalesView
+          tenantId={order.tenantId || currentUser?.tenantId || ''}
+          orders={[order]}
+          fixedOrderId={order.uuid || order.id}
+          fixedOrderNumber={order.orderNumber || order.id}
+          canManage={perms.canManageTechnicalAssistance}
+          onAssistanceSaved={onOrderUpdated}
+        />
       )}
 
       {/* CONTEÚDO DA ABA 4: HISTÓRICO & AUDITORIA */}

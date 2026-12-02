@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
+import type { EmployeeProfile, StoreUserRole } from '../types';
 
-export type StoreRole = 'store_owner' | 'store_manager' | 'store_operator' | 'store_assembler';
+export type StoreRole = StoreUserRole;
 
 export interface StoreTeamMember {
   userId: string;
@@ -17,6 +18,7 @@ export interface StoreTeamMember {
   lastLeadAssignedAt?: string | null;
   lastSignInAt?: string | null;
   mustChangePassword?: boolean;
+  profile?: EmployeeProfile | null;
 }
 
 export interface SellerPerformanceRow {
@@ -71,9 +73,12 @@ export interface StoreActivityLogEntry {
 }
 
 export const STORE_ROLE_LABELS: Record<string, string> = {
-  store_owner: 'Dono da Loja',
+  store_owner: 'Dono da Loja / Diretor',
   store_manager: 'Gerente',
   store_operator: 'Vendedor',
+  store_after_sales: 'Gerente de Pós-Venda',
+  store_hr: 'Gerente de RH',
+  store_projects: 'Gerente de Projetos (Liberador)',
   store_assembler: 'Montador',
   platform_admin: 'Admin Plataforma',
 };
@@ -184,7 +189,9 @@ export function isRankingVisibleToSeller(
   return dayOfMonth >= settings.rankingVisibleDayStart && dayOfMonth <= settings.rankingVisibleDayEnd;
 }
 
-export async function listStoreTeamMembers(tenantId: string): Promise<{ success: boolean; members: StoreTeamMember[]; error?: string }> {
+export async function listStoreTeamMembers(
+  tenantId: string
+): Promise<{ success: boolean; members: StoreTeamMember[]; maxUsers?: number; activeUsersCount?: number; error?: string }> {
   try {
     const { data, error } = await supabase.rpc('store_list_team_members', {
       p_tenant_id: tenantId,
@@ -192,6 +199,8 @@ export async function listStoreTeamMembers(tenantId: string): Promise<{ success:
     if (error) throw error;
     return {
       success: !!data?.success,
+      maxUsers: Number(data?.maxUsers) || 10,
+      activeUsersCount: Number(data?.activeUsersCount) || 0,
       members: (data?.members || []).map((m: any) => ({
         ...m,
         monthlyGoal: Number(m.monthlyGoal) || 0,
@@ -216,7 +225,8 @@ export async function upsertStoreTeamMember(params: {
   commissionPct?: number;
   isActive?: boolean;
   isInLeadQueue?: boolean;
-}): Promise<{ success: boolean; userId?: string; email?: string; error?: string }> {
+  profile?: EmployeeProfile;
+}): Promise<{ success: boolean; userId?: string; email?: string; code?: string; error?: string }> {
   try {
     const { data, error } = await supabase.rpc('store_upsert_team_member', {
       p_tenant_id: params.tenantId,
@@ -230,10 +240,11 @@ export async function upsertStoreTeamMember(params: {
       p_commission_pct: params.commissionPct ?? 0,
       p_is_active: params.isActive ?? true,
       p_is_in_lead_queue: params.isInLeadQueue ?? (params.role === 'store_operator'),
+      p_profile: params.profile || {},
     });
     if (error) throw error;
     if (!data?.success) {
-      return { success: false, error: data?.error || 'Não foi possível salvar o membro.' };
+      return { success: false, code: data?.code, error: data?.error || 'Não foi possível salvar o membro.' };
     }
     return { success: true, userId: data.userId, email: data.email };
   } catch (err: any) {

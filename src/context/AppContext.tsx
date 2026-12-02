@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { supabase } from '../lib/supabase';
 import { getCurrentUserContext, signOutUser, AuthenticatedUserContext } from '../lib/authService';
+import { getDefaultMerchantTab, isMerchantRole } from '../lib/permissions';
 import { getActivePricingRule } from '../lib/simulationService';
 import { 
   AdminTab, 
@@ -236,8 +237,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setRole('admin');
         refreshLeads();
         refreshApplications();
-      } else if (['store_owner', 'store_manager', 'store_operator', 'store_assembler'].includes(ctx.role)) {
+      } else if (isMerchantRole(ctx.role)) {
         setRole('merchant');
+        setMerchantTab(getDefaultMerchantTab(ctx.role));
       }
       if (ctx.mustChangePassword || isRecoveryHash) {
         setIsMustChangePasswordOpen(true);
@@ -260,8 +262,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setRole('admin');
             refreshLeads();
             refreshApplications();
-          } else if (['store_owner', 'store_manager', 'store_operator', 'store_assembler'].includes(ctx.role)) {
+          } else if (isMerchantRole(ctx.role)) {
             setRole('merchant');
+            setMerchantTab(getDefaultMerchantTab(ctx.role));
           }
           if (event === 'PASSWORD_RECOVERY' || ctx.mustChangePassword) {
             setIsMustChangePasswordOpen(true);
@@ -284,9 +287,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAdminTab('finance');
       refreshLeads();
       refreshApplications();
-    } else if (['store_owner', 'store_manager', 'store_operator', 'store_assembler'].includes(context.role)) {
+    } else if (isMerchantRole(context.role)) {
       setRole('merchant');
-      setMerchantTab('dashboard');
+      setMerchantTab(getDefaultMerchantTab(context.role));
     }
     if (context.mustChangePassword) {
       setIsMustChangePasswordOpen(true);

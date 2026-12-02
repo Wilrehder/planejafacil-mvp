@@ -7,7 +7,7 @@ export interface AuthenticatedUserContext {
   cpf?: string;
   tenantId: string | null;
   storeId: string;
-  role: 'platform_admin' | 'store_owner' | 'store_manager' | 'store_operator' | 'store_assembler' | 'consumer';
+  role: 'platform_admin' | 'store_owner' | 'store_manager' | 'store_operator' | 'store_after_sales' | 'store_hr' | 'store_projects' | 'store_assembler' | 'consumer';
   fullName: string;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -97,7 +97,7 @@ export async function getCurrentUserContext(): Promise<AuthenticatedUserContext 
 
   // Fallback 3: Se for lojista e ainda não tem tenant_id, vincula à primeira loja ativa
   const resolvedRole = (profile?.role || user.app_metadata?.role || 'store_operator') as any;
-  if (!tenantId && (resolvedRole === 'store_owner' || resolvedRole === 'store_operator')) {
+  if (!tenantId && ['store_owner', 'store_manager', 'store_operator', 'store_after_sales', 'store_hr', 'store_projects', 'store_assembler'].includes(resolvedRole)) {
     const { data: firstStore } = await supabase
       .from('tenants')
       .select('id')
@@ -278,13 +278,13 @@ export async function listStoreUsers(tenantId: string): Promise<StoreUserSummary
 }
 
 /**
- * Cria um usuário adicional para uma loja (Gerente, Vendedor ou Montador)
+ * Cria um usuário adicional para uma loja (qualquer um dos 7 perfis da loja)
  */
 export async function createStoreUser(params: {
   tenantId: string;
   email: string;
   fullName: string;
-  role?: 'store_owner' | 'store_manager' | 'store_operator' | 'store_assembler';
+  role?: 'store_owner' | 'store_manager' | 'store_operator' | 'store_after_sales' | 'store_hr' | 'store_projects' | 'store_assembler';
   tempPassword?: string;
   mustChangePassword?: boolean;
   allowExtra?: boolean;

@@ -31,6 +31,7 @@ import { createStoreExpense, toggleStoreExpenseStatus } from '../../lib/expenseS
 import { fetchStoreOrders } from '../../lib/erpService';
 import { formatCurrency } from '../../lib/formatters';
 import { StoreOrder } from '../../types';
+import { getRolePermissions } from '../../lib/permissions';
 
 interface MerchantCalendarViewProps {
   tenantId: string;
@@ -60,6 +61,8 @@ function getKindStyle(kind: CalendarEventKind): { bg: string; text: string; dot:
       return { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-800', dot: 'bg-emerald-500', label: 'Entrega' };
     case 'montagem':
       return { bg: 'bg-teal-50 border-teal-200', text: 'text-teal-800', dot: 'bg-teal-500', label: 'Montagem' };
+    case 'assistencia':
+      return { bg: 'bg-orange-50 border-orange-200', text: 'text-orange-900', dot: 'bg-orange-500', label: 'Assistência (SAC)' };
     case 'aniversario_cliente':
       return { bg: 'bg-pink-50 border-pink-200', text: 'text-pink-800', dot: 'bg-pink-500', label: 'Aniversário' };
     case 'aniversario_equipe':
@@ -75,8 +78,9 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
   userId,
   userRole,
 }) => {
-  const isOwner = userRole === 'store_owner' || userRole === 'platform_admin';
-  const isManagerOrOwner = isOwner || userRole === 'store_manager';
+  const perms = getRolePermissions(userRole);
+  const isOwner = perms.canViewPayablesInAgenda;
+  const isManagerOrOwner = perms.canCreateLogisticsSchedule || perms.canReassignLeads;
 
   const today = new Date();
   const todayStr = toYmd(today);
@@ -94,11 +98,13 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
   const [activeFilters, setActiveFilters] = useState<{
     visitas: boolean;
     logistica: boolean;
+    assistencia: boolean;
     aniversarios: boolean;
     contas: boolean;
   }>({
     visitas: true,
     logistica: true,
+    assistencia: true,
     aniversarios: true,
     contas: isOwner,
   });
@@ -163,6 +169,7 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
     return events.filter((ev) => {
       if (ev.kind === 'visita' && !activeFilters.visitas) return false;
       if ((ev.kind === 'entrega' || ev.kind === 'montagem') && !activeFilters.logistica) return false;
+      if (ev.kind === 'assistencia' && !activeFilters.assistencia) return false;
       if ((ev.kind === 'aniversario_cliente' || ev.kind === 'aniversario_equipe') && !activeFilters.aniversarios) return false;
       if (ev.kind === 'conta_pagar' && (!isOwner || !activeFilters.contas)) return false;
 
@@ -383,6 +390,7 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
         {[
           { key: 'visitas', label: 'Visitas', dot: 'bg-blue-500' },
           { key: 'logistica', label: 'Entregas & Montagens', dot: 'bg-emerald-500' },
+          { key: 'assistencia', label: 'Assistência Técnica', dot: 'bg-orange-500' },
           { key: 'aniversarios', label: 'Aniversários', dot: 'bg-pink-500' },
           ...(isOwner ? [{ key: 'contas', label: 'Contas a Pagar', dot: 'bg-amber-500' }] : []),
         ].map((f) => {
@@ -833,3 +841,4 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
     </div>
   );
 };
+

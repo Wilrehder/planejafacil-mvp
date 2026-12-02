@@ -54,6 +54,7 @@ import { PromobViewerModal } from './PromobViewerModal';
 import { CustomerContractModal } from './CustomerContractModal';
 import { updateLeadConventionalItems } from '../../lib/conventionalFurnitureService';
 import { formatBusinessDays } from '../../lib/customerContractService';
+import { getRolePermissions } from '../../lib/permissions';
 import {
   listStoreTeamMembers,
   reassignLeadToSeller,
@@ -68,8 +69,9 @@ interface LeadDetailDrawerProps {
 
 export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdated }) => {
   const { currentUser, selectedLeadForDetail, setSelectedLeadForDetail, updateLead, updateLeadStatus } = useApp();
-  const isOwner = currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
-  const isManagerOrOwner = isOwner || currentUser?.role === 'store_manager';
+  const perms = getRolePermissions(currentUser?.role);
+  const isOwner = perms.canViewFinancialDre;
+  const isManagerOrOwner = perms.canReassignLeads;
   const [newCommentText, setNewCommentText] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);

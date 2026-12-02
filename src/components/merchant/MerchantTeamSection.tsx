@@ -16,22 +16,22 @@ import {
 } from 'lucide-react';
 import {
   StoreTeamMember,
-  StoreRole,
   StoreActivityLogEntry,
   STORE_ROLE_LABELS,
   listStoreTeamMembers,
-  upsertStoreTeamMember,
-  updateTeamMemberBirthDate,
   saveStoreLeadQueue,
   fetchStoreActivityLogs,
   fetchStoreSalesPerformance,
   saveStoreQueueAndRankingSettings,
 } from '../../lib/teamService';
 import { formatCurrency } from '../../lib/formatters';
+import { getRolePermissions, STORE_ROLE_META } from '../../lib/permissions';
+import { EmployeeFormModal } from './EmployeeFormModal';
 
 interface MerchantTeamSectionProps {
   tenantId: string;
   userRole: string;
+  mode?: 'equipe' | 'fila';
 }
 
 function formatCpfDisplay(cpf?: string | null): string {
@@ -49,27 +49,20 @@ function maskCpfInput(val: string): string {
   return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
 }
 
-export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenantId, userRole }) => {
-  const isOwner = userRole === 'store_owner' || userRole === 'platform_admin';
-  const [subTab, setSubTab] = useState<'equipe' | 'fila' | 'auditoria'>('equipe');
+export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenantId, userRole, mode = 'equipe' }) => {
+  const perms = getRolePermissions(userRole);
+  const isPlatformAdmin = userRole === 'platform_admin';
+  const [subTab, setSubTab] = useState<'equipe' | 'fila' | 'auditoria'>(mode === 'fila' ? 'fila' : 'equipe');
   const [members, setMembers] = useState<StoreTeamMember[]>([]);
+  const [maxUsers, setMaxUsers] = useState(10);
+  const [activeUsersCount, setActiveUsersCount] = useState(0);
   const [logs, setLogs] = useState<StoreActivityLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Modal de cadastro/edição
+  // Modal de cadastro/edição completo
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<StoreTeamMember | null>(null);
-  const [fullName, setFullName] = useState('');
-  const [cpf, setCpf] = useState('');
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState<StoreRole>('store_operator');
-  const [tempPassword, setTempPassword] = useState('');
-  const [monthlyGoal, setMonthlyGoal] = useState('150000');
-  const [commissionPct, setCommissionPct] = useState('5');
-  const [birthDate, setBirthDate] = useState('');
-  const [isActive, setIsActive] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
 
   // Fila da vez & regras
   const [queueOrder, setQueueOrder] = useState<string[]>([]);
@@ -86,6 +79,10 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
     setTimeout(() => setFeedback(null), 4500);
   };
 
+  useEffect(() => {
+    setSubTab(mode === 'fila' ? 'fila' : 'equipe');
+  }, [mode]);
+
   const loadData = async () => {
     setIsLoading(true);
     try {
@@ -96,6 +93,10 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
       ]);
       if (teamRes.success) {
         setMembers(teamRes.members);
+        setMaxUsers(teamRes.maxUsers || 10);
+        setActiveUsersCount(
+          teamRes.activeUsersCount ?? teamRes.members.filter((m) => m.isActive).length
+        );
         const activeQueue = teamRes.members
           .filter((m) => m.isActive && m.isInLeadQueue)
           .sort((a, b) => (a.queuePosition ?? 999) - (b.queuePosition ?? 999))
@@ -124,64 +125,24 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
   }, [tenantId]);
 
   const openCreateForm = () => {
+    if (!isPlatformAdmin && activeUsersCount >= maxUsers) {
+      showFeedback(
+        'error',
+        `Limite de ${maxUsers} usuários ativos atingido. A partir de ${maxUsers} usuários, apenas o Dono do App pode cadastrar novos acessos.`
+      );
+      return;
+    }
     setEditingMember(null);
-    setFullName('');
-    setCpf('');
-    setEmail('');
-    setRole('store_operator');
-    setTempPassword('PlanejaFacil2026!');
-    setMonthlyGoal('150000');
-    setCommissionPct('5');
-    setBirthDate('');
-    setIsActive(true);
     setIsFormOpen(true);
   };
 
   const openEditForm = (m: StoreTeamMember) => {
-    setEditingMember(m);
-    setFullName(m.fullName);
-    setCpf(m.cpf ? maskCpfInput(m.cpf) : '');
-    setEmail(m.email.endsWith('@acesso.planejafacil.local') ? '' : m.email);
-    setRole((m.role as StoreRole) || 'store_operator');
-    setTempPassword('');
-    setMonthlyGoal(String(m.monthlyGoal || 0));
-    setCommissionPct(String(m.commissionPct || 0));
-    setBirthDate(m.birthDate || '');
-    setIsActive(m.isActive);
-    setIsFormOpen(true);
-  };
-
-  const handleSaveMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSaving(true);
-    try {
-      const res = await upsertStoreTeamMember({
-        tenantId,
-        userId: editingMember?.userId || null,
-        fullName,
-        cpf,
-        email,
-        role,
-        tempPassword: tempPassword || undefined,
-        monthlyGoal: parseFloat(monthlyGoal) || 0,
-        commissionPct: parseFloat(commissionPct) || 0,
-        isActive,
-        isInLeadQueue: editingMember ? editingMember.isInLeadQueue : role === 'store_operator',
-      });
-      if (!res.success) {
-        showFeedback('error', res.error || 'Erro ao salvar colaborador.');
-      } else {
-        const savedUid = res.userId || editingMember?.userId;
-        if (savedUid && birthDate !== undefined) {
-          await updateTeamMemberBirthDate(savedUid, birthDate || null);
-        }
-        setIsFormOpen(false);
-        showFeedback('success', editingMember ? 'Colaborador atualizado.' : 'Colaborador cadastrado com sucesso.');
-        await loadData();
-      }
-    } finally {
-      setIsSaving(false);
+    if (!perms.canManageOwners && m.role === 'store_owner') {
+      showFeedback('error', 'O Gerente de RH não pode alterar o cadastro do Dono da Loja.');
+      return;
     }
+    setEditingMember(m);
+    setIsFormOpen(true);
   };
 
   const toggleInQueue = (userId: string) => {
@@ -236,39 +197,51 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
             <Users className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-black text-slate-900">Equipe, Fila da Vez & Auditoria</h3>
-            <p className="text-xs text-slate-500">Acessos por CPF, metas, comissões e distribuição de leads</p>
+            <h3 className="text-base font-black text-slate-900">
+              {mode === 'fila' ? 'Fila da Vez & Regras de SLA' : 'Funcionários, Ficha Cadastral & Auditoria'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {mode === 'fila'
+                ? 'Ordem de distribuição automática de leads, horário comercial e visibilidade do ranking'
+                : `Gestão de equipe com ficha completa (até ${maxUsers} usuários ativos pela loja)`}
+            </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setSubTab('equipe')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              subTab === 'equipe' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Equipe ({members.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('fila')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-              subTab === 'fila' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ListOrdered className="w-3.5 h-3.5" /> Fila da Vez
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('auditoria')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-              subTab === 'auditoria' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" /> Histórico
-          </button>
+          {perms.canViewTeam && mode !== 'fila' && (
+            <button
+              type="button"
+              onClick={() => setSubTab('equipe')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                subTab === 'equipe' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Funcionários ({members.length})
+            </button>
+          )}
+          {perms.canManageLeadQueue && (
+            <button
+              type="button"
+              onClick={() => setSubTab('fila')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                subTab === 'fila' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ListOrdered className="w-3.5 h-3.5" /> Fila da Vez
+            </button>
+          )}
+          {perms.canViewTeam && mode !== 'fila' && (
+            <button
+              type="button"
+              onClick={() => setSubTab('auditoria')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                subTab === 'auditoria' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" /> Histórico
+            </button>
+          )}
         </div>
       </div>
 
@@ -291,13 +264,24 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
         </div>
       ) : subTab === 'equipe' ? (
         <div className="p-5 sm:p-6 space-y-4">
-          <div className="flex justify-end">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <div className="text-xs">
+              <span className="font-black text-slate-800">
+                Usuários Ativos: {activeUsersCount} de {maxUsers}
+              </span>
+              {!isPlatformAdmin && activeUsersCount >= maxUsers && (
+                <span className="block text-[11px] font-bold text-amber-800 mt-0.5">
+                  Limite de 10 usuários atingido. A partir de 10 usuários, apenas o Dono do App pode cadastrar novos acessos.
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={openCreateForm}
-              className="px-4 py-2 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+              disabled={!isPlatformAdmin && activeUsersCount >= maxUsers}
+              className="px-4 py-2 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
             >
-              <Plus className="w-4 h-4" /> Novo Colaborador
+              <Plus className="w-4 h-4" /> Novo Funcionário
             </button>
           </div>
 
@@ -329,8 +313,10 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
                     </td>
                     <td className="py-3 px-3 font-mono text-slate-600">{formatCpfDisplay(m.cpf)}</td>
                     <td className="py-3 px-3">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
-                        <Shield className="w-3 h-3 text-slate-400" />
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        STORE_ROLE_META[m.role as keyof typeof STORE_ROLE_META]?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'
+                      }`}>
+                        <Shield className="w-3 h-3" />
                         {STORE_ROLE_LABELS[m.role] || m.role}
                       </span>
                     </td>
@@ -552,159 +538,20 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
         </div>
       )}
 
-      {/* Modal Limpo de Cadastro / Edição */}
-      {isFormOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSaveMember}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 text-left"
-          >
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-black text-slate-900">
-                {editingMember ? 'Editar Colaborador' : 'Novo Colaborador'}
-              </h4>
-              <button type="button" onClick={() => setIsFormOpen(false)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Nome Completo *</label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Ex: Guilherme Silva"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">CPF (Login) *</label>
-                  <input
-                    type="text"
-                    required={!email}
-                    value={cpf}
-                    onChange={(e) => setCpf(maskCpfInput(e.target.value))}
-                    placeholder="000.000.000-00"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Perfil *</label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as StoreRole)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-bold"
-                  >
-                    {isOwner && <option value="store_owner">Dono da Loja</option>}
-                    {isOwner && <option value="store_manager">Gerente</option>}
-                    <option value="store_operator">Vendedor</option>
-                    <option value="store_assembler">Montador</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">E-mail (opcional)</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nome@loja.com"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {editingMember ? 'Nova Senha (opcional)' : 'Senha Inicial *'}
-                  </label>
-                  <input
-                    type="text"
-                    required={!editingMember}
-                    value={tempPassword}
-                    onChange={(e) => setTempPassword(e.target.value)}
-                    placeholder={editingMember ? 'Manter atual' : 'Mínimo 6 dígitos'}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold"
-                  />
-                </div>
-              </div>
-
-              {(role === 'store_operator' || role === 'store_manager' || role === 'store_owner') && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Meta Mensal (R$)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1000}
-                      value={monthlyGoal}
-                      onChange={(e) => setMonthlyGoal(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Comissão Fixa (%)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step={0.5}
-                      value={commissionPct}
-                      onChange={(e) => setCommissionPct(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Data de Nascimento (Aniversário na Agenda)</label>
-                <input
-                  type="date"
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 font-semibold"
-                />
-              </div>
-
-              {editingMember && (
-                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 pt-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isActive}
-                    onChange={(e) => setIsActive(e.target.checked)}
-                    className="rounded text-[#439346]"
-                  />
-                  Usuário ativo
-                </label>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsFormOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-5 py-2 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Salvar
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {/* Modal Completo de Ficha Cadastral de Funcionário */}
+      <EmployeeFormModal
+        isOpen={isFormOpen}
+        onClose={() => setIsFormOpen(false)}
+        tenantId={tenantId}
+        userRole={userRole}
+        editingMember={editingMember}
+        existingMembers={members}
+        onSaved={(msg) => {
+          showFeedback('success', msg);
+          loadData();
+        }}
+        onError={(msg) => showFeedback('error', msg)}
+      />
     </div>
   );
 };
