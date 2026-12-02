@@ -188,6 +188,25 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
     (m) => m.isActive && ['store_operator', 'store_manager', 'store_owner'].includes(m.role)
   );
 
+  if (isFormOpen) {
+    return (
+      <EmployeeFormModal
+        inline
+        isOpen={isFormOpen}
+        onClose={() => setIsFormOpen(false)}
+        tenantId={tenantId}
+        userRole={userRole}
+        editingMember={editingMember}
+        existingMembers={members}
+        onSaved={(msg) => {
+          showFeedback('success', msg);
+          loadData();
+        }}
+        onError={(msg) => showFeedback('error', msg)}
+      />
+    );
+  }
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden text-left">
       {/* Header limpo com sub-navegação */}
@@ -538,20 +557,6 @@ export const MerchantTeamSection: React.FC<MerchantTeamSectionProps> = ({ tenant
         </div>
       )}
 
-      {/* Modal Completo de Ficha Cadastral de Funcionário */}
-      <EmployeeFormModal
-        isOpen={isFormOpen}
-        onClose={() => setIsFormOpen(false)}
-        tenantId={tenantId}
-        userRole={userRole}
-        editingMember={editingMember}
-        existingMembers={members}
-        onSaved={(msg) => {
-          showFeedback('success', msg);
-          loadData();
-        }}
-        onError={(msg) => showFeedback('error', msg)}
-      />
     </div>
   );
 };

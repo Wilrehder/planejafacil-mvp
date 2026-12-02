@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { 
   AlertCircle, 
+  ArrowLeft,
   Check, 
   CheckCircle2, 
   KeyRound, 
@@ -38,6 +39,7 @@ import { EmployeeFormModal } from '../merchant/EmployeeFormModal';
 interface StoreUsersModalProps {
   isOpen: boolean;
   onClose: () => void;
+  inline?: boolean;
   store: {
     id: string;
     name: string;
@@ -46,7 +48,7 @@ interface StoreUsersModalProps {
   };
 }
 
-export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClose, store }) => {
+export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClose, store, inline = false }) => {
   const [users, setUsers] = useState<StoreUserSummary[]>([]);
   const [planTier, setPlanTier] = useState<'basic' | 'pro'>('basic');
   const [maxUsers, setMaxUsers] = useState<number>(10);
@@ -193,27 +195,57 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
     );
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
-      <div className="relative w-full max-w-5xl bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-6 my-6 text-left max-h-[92vh] overflow-y-auto">
-        
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          className="absolute top-6 right-6 p-2 rounded-full text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-        >
-          <X className="w-6 h-6" />
-        </button>
+  if (isEmployeeModalOpen) {
+    return (
+      <div className={inline ? 'w-full' : 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm overflow-y-auto'}>
+        <div className={inline ? 'w-full' : 'w-full max-w-5xl my-6'}>
+          <EmployeeFormModal
+            inline
+            isOpen={isEmployeeModalOpen}
+            onClose={() => setIsEmployeeModalOpen(false)}
+            tenantId={tenantUuid}
+            userRole="platform_admin"
+            editingMember={editingTeamMember}
+            existingMembers={teamMembers}
+            onSaved={(msg) => {
+              setSuccessMessage(msg);
+              loadData();
+            }}
+            onError={(msg) => setErrorMessage(msg)}
+          />
+        </div>
+      </div>
+    );
+  }
 
-        {/* Header Amplo */}
+  const content = (
+      <div className={inline ? 'w-full bg-white rounded-2xl shadow-xs border border-slate-200 p-6 sm:p-8 space-y-6 text-left animate-in fade-in duration-150' : 'relative w-full max-w-5xl bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-6 my-6 text-left max-h-[92vh] overflow-y-auto'}>
+        
+        {/* Close Button (apenas modo modal) */}
+        {!inline && (
+          <button
+            onClick={onClose}
+            className="absolute top-6 right-6 p-2 rounded-full text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <X className="w-6 h-6" />
+          </button>
+        )}
+
+        {/* Header Limpo */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
-            <div className="flex items-center space-x-2 text-xs font-black text-emerald-700 uppercase tracking-wider mb-1">
-              <Users className="w-4 h-4" />
-              <span>Painel Amplo de Gestão de Equipe & Acessos</span>
-            </div>
-            <h3 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-              <span>{store.name}</span>
+            {inline && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="mb-3 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Voltar para Lojas
+              </button>
+            )}
+            <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5 flex-wrap">
+              <span>Equipe — {store.name}</span>
               <span className={`px-2.5 py-0.5 rounded-lg text-xs font-black uppercase ${
                 planTier === 'pro' ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-slate-100 text-slate-800 border border-slate-200'
               }`}>
@@ -221,7 +253,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
               </span>
             </h3>
             <p className="text-xs text-slate-500 font-medium mt-1">
-              {store.city} • Gerencie os 7 perfis da loja com ficha cadastral completa e cota padrão de até 10 usuários.
+              {store.city} • {activeUsersCount} de {maxUsers} acessos ativos pela loja
             </p>
           </div>
 
@@ -233,7 +265,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
                   setEditingTeamMember(null);
                   setIsEmployeeModalOpen(true);
                 }}
-                className="px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Ficha Completa (RH)</span>
@@ -241,7 +273,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
               <button
                 type="button"
                 onClick={() => setIsAddingUser(true)}
-                className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Vincular / Acesso Rápido</span>
@@ -250,76 +282,36 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
           )}
         </div>
 
-        {/* Metrics Grid (Cota 10 Usuários & Governança) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-              <Shield className="w-5 h-5" />
+        {/* Metrics Grid Compacto */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+              <Shield className="w-4 h-4" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-slate-500 uppercase block">Cota Padrão da Loja</span>
-              <span className="text-lg font-black text-slate-900">{maxUsers} Acessos Ativos</span>
-              <span className="text-[10px] text-slate-400 block">Dono e RH cadastram até {maxUsers}</span>
+              <span className="text-[10px] font-bold text-slate-500 uppercase block">Cota da Loja</span>
+              <span className="text-sm font-black text-slate-900">{maxUsers} Acessos Ativos</span>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5" />
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-slate-500 uppercase block">Acessos Ativos</span>
-              <span className="text-lg font-black text-slate-900">{activeUsersCount} de {maxUsers} em uso</span>
-              <span className="text-[10px] text-slate-400 block">
-                {activeUsersCount < maxUsers ? 'Dentro do limite da loja' : 'Acima de 10: exclusivo Dono do App'}
-              </span>
+              <span className="text-[10px] font-bold text-slate-500 uppercase block">Em Uso</span>
+              <span className="text-sm font-black text-slate-900">{activeUsersCount} de {maxUsers}</span>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
-              <UserCheck className="w-5 h-5" />
+          <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+              <UserCheck className="w-4 h-4" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-emerald-700 uppercase block">Governança</span>
-              <span className="text-sm font-black text-emerald-900">Sem cobrança extra</span>
-              <span className="text-[10px] text-emerald-600 block">
-                Dono do App pode liberar acima de {maxUsers}
-              </span>
+              <span className="text-[10px] font-bold text-emerald-700 uppercase block">Admin SaaS</span>
+              <span className="text-sm font-black text-emerald-900">Ilimitado</span>
             </div>
-          </div>
-        </div>
-
-        {/* Roles Visual Guide Banner */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-2xl bg-gradient-to-r from-slate-50 to-slate-100/70 border border-slate-200 text-xs">
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 font-black text-purple-900">
-              <User className="w-4 h-4 text-purple-600" />
-              <span>Gerente / Dono da Loja</span>
-            </div>
-            <p className="text-[11px] text-slate-600 leading-snug">
-              Visão irrestrita de tudo: Funil de Leads, ERP de Produção, Faturas B2B da Loja, Contrato e Gestão de Equipe.
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 font-black text-blue-900">
-              <Briefcase className="w-4 h-4 text-blue-600" />
-              <span>Vendedor (Comercial)</span>
-            </div>
-            <p className="text-[11px] text-slate-600 leading-snug">
-              Visão focada em clientes: CRM de Leads, Orçamentos, Funil e Pasta Digital. Oculta dados da fatura B2B e equipe.
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 font-black text-amber-900">
-              <Smartphone className="w-4 h-4 text-amber-600" />
-              <span>Montador (100% Mobile)</span>
-            </div>
-            <p className="text-[11px] text-slate-600 leading-snug">
-              Interface tátil para celular: Ordens de montagem do dia, 1 toque para Waze/Maps, ligação direta e envio de fotos.
-            </p>
           </div>
         </div>
 
@@ -711,30 +703,25 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
         )}
 
         <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
-          <span>Até 10 usuários ativos: Dono da Loja, RH ou Dono do App. A partir de 10, exclusivo do Dono do App.</span>
+          <span>Até 10 usuários ativos pela loja; ilimitado para Administrador do SaaS.</span>
           <button
             onClick={onClose}
             className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer"
           >
-            Fechar Painel
+            {inline ? 'Voltar para Lojas' : 'Fechar Painel'}
           </button>
         </div>
 
       </div>
+  );
 
-      <EmployeeFormModal
-        isOpen={isEmployeeModalOpen}
-        onClose={() => setIsEmployeeModalOpen(false)}
-        tenantId={tenantUuid}
-        userRole="platform_admin"
-        editingMember={editingTeamMember}
-        existingMembers={teamMembers}
-        onSaved={(msg) => {
-          setSuccessMessage(msg);
-          loadData();
-        }}
-        onError={(msg) => setErrorMessage(msg)}
-      />
+  if (inline) {
+    return content;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
+      {content}
     </div>
   );
 };

@@ -124,31 +124,25 @@ export const StoreOnboardingMemberCard: React.FC<StoreOnboardingMemberCardProps>
   };
 
   return (
-    <div
-      className={`p-5 rounded-2xl border-2 space-y-4 text-left ${
-        isPrimaryOwner
-          ? 'border-purple-200 bg-purple-50/30'
-          : 'border-slate-200 bg-white shadow-2xs'
-      }`}
-    >
+    <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-2xs space-y-5 text-left">
       {/* Header do Card */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+        <div className="flex items-center gap-3">
           <span
-            className={`w-6 h-6 rounded-full text-white font-black text-xs flex items-center justify-center shrink-0 ${
-              isPrimaryOwner ? 'bg-purple-600' : 'bg-slate-800'
+            className={`w-7 h-7 rounded-full text-white font-black text-xs flex items-center justify-center shrink-0 ${
+              isPrimaryOwner ? 'bg-emerald-600' : 'bg-slate-800'
             }`}
           >
             {index + 1}
           </span>
           <div>
-            <h4 className="text-xs font-black uppercase text-slate-900">
+            <h4 className="text-sm font-bold text-slate-900">
               {isPrimaryOwner
-                ? `Responsável Principal da Loja * (${roleMeta.shortLabel})`
-                : `Colaborador ${index + 1} — ${roleMeta.label}`}
+                ? `Responsável Principal *`
+                : `Colaborador ${index + 1}`}
             </h4>
-            <span className="text-[10px] text-slate-500 font-semibold block">
-              {roleMeta.description}
+            <span className="text-[11px] font-semibold text-slate-500">
+              {roleMeta.label}
             </span>
           </div>
         </div>
@@ -278,7 +272,7 @@ export const StoreOnboardingMemberCard: React.FC<StoreOnboardingMemberCardProps>
       ) : (
         <div className="space-y-3">
           {/* Dados Principais */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
               <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">Nome Completo *</label>
               <input
@@ -313,7 +307,7 @@ export const StoreOnboardingMemberCard: React.FC<StoreOnboardingMemberCardProps>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
               <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">Celular / WhatsApp</label>
               <input

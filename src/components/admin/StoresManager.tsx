@@ -26,7 +26,8 @@ import {
   Briefcase,
   Smartphone,
   UserPlus,
-  Shield
+  Shield,
+  ArrowLeft
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { STORE_PLANS } from '../../data/mockData';
@@ -546,10 +547,25 @@ export const StoresManager: React.FC = () => {
     }
   };
 
+  if (isUsersModalOpen && selectedStoreForUsers) {
+    return (
+      <StoreUsersModal
+        inline
+        isOpen={isUsersModalOpen}
+        onClose={() => {
+          setIsUsersModalOpen(false);
+          setSelectedStoreForUsers(null);
+        }}
+        store={selectedStoreForUsers}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      
-      {/* Header com Título & Botão no Canto Superior Direito */}
+      {!isStoreModalOpen && (
+        <>
+          {/* Header com Título & Botão no Canto Superior Direito */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
@@ -973,79 +989,68 @@ export const StoresManager: React.FC = () => {
           </div>
         </div>
       )}
+        </>
+      )}
 
-      {/* MODAL DE CADASTRO E EDIÇÃO DE LOJA REESTRUTURADO EM 2 ETAPAS LIMPAS */}
+      {/* TELA COMPLETA E LIMPA DE CADASTRO / EDIÇÃO DE LOJA */}
       {isStoreModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative w-full max-w-2xl max-h-[92vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden">
-            
-            {/* Header Fixo */}
-            <div className="px-6 py-4 sm:py-5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
-              <div className="space-y-0.5 text-left pr-4">
-                <h3 className="text-lg sm:text-xl font-black text-slate-900">
-                  {editingStore 
-                    ? `Editar Loja — ${editingStore.name}` 
-                    : modalStep === 1 
-                      ? 'Cadastrar Nova Loja — 1. Dados & Plano' 
-                      : 'Cadastrar Nova Loja — 2. Equipe & Acessos'}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {editingStore 
-                    ? 'Atualize os dados cadastrais, contato principal e plano da loja parceira.'
-                    : modalStep === 1 
-                      ? 'Preencha os dados da loja, contato principal e selecione o plano de assinatura.' 
-                      : 'Configure os colaboradores da loja com opção de vincular usuários existentes sem alterar senhas.'}
-                </p>
-              </div>
-
+        <div className="space-y-5 animate-in fade-in duration-200 text-left">
+          {/* Topo com Voltar e Título */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setIsStoreModalOpen(false)}
-                className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <X className="w-5 h-5" />
+                <ArrowLeft className="w-4 h-4" />
+                Voltar para Lojas
               </button>
+              <div>
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                  {editingStore
+                    ? `Editar Loja — ${editingStore.name}`
+                    : 'Cadastrar Nova Loja'}
+                </h2>
+              </div>
             </div>
 
-            {/* Stepper Wizard (Apenas para novos cadastros) */}
             {!editingStore && (
-              <div className="flex items-center justify-between px-6 py-2.5 bg-slate-50 border-b border-slate-200/80 text-xs shrink-0">
+              <div className="flex items-center gap-2 text-xs">
                 <button
                   type="button"
                   onClick={() => setModalStep(1)}
-                  className={`flex items-center gap-2 font-bold px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  className={`flex items-center gap-2 font-bold px-3.5 py-2 rounded-xl transition-all cursor-pointer ${
                     modalStep === 1
-                      ? 'bg-slate-900 text-white shadow-sm'
+                      ? 'bg-slate-900 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 bg-white border border-slate-200'
                   }`}
                 >
                   <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-[10px] font-black">1</span>
-                  <span>1. Dados da Loja & Plano</span>
+                  <span>Dados da Loja</span>
                 </button>
-
                 <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-
                 <button
                   type="button"
                   onClick={() => {
                     if (modalStep === 1) handleAdvanceToStep2();
                   }}
-                  className={`flex items-center gap-2 font-bold px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  className={`flex items-center gap-2 font-bold px-3.5 py-2 rounded-xl transition-all cursor-pointer ${
                     modalStep === 2
-                      ? 'bg-emerald-600 text-white shadow-sm'
+                      ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 bg-white border border-slate-200'
                   }`}
                 >
                   <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-[10px] font-black">2</span>
-                  <span>2. Equipe & Acessos (Até 10)</span>
+                  <span>Colaboradores</span>
                 </button>
               </div>
             )}
+          </div>
 
-            <form noValidate onSubmit={handleFormSubmit} className="flex flex-col flex-1 overflow-hidden text-left">
-              
-              {/* Corpo com Rolagem Limpa */}
-              <div className="p-6 overflow-y-auto space-y-6 flex-1">
+          <div className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
+            <form noValidate onSubmit={handleFormSubmit} className="flex flex-col text-left">
+              <div className="p-6 sm:p-8 space-y-8">
               
                 {/* ETAPA 1: DADOS DA LOJA, CONTATO PRINCIPAL & PLANO */}
                 {(editingStore || modalStep === 1) && (
@@ -1371,31 +1376,16 @@ export const StoresManager: React.FC = () => {
 
                 {/* ETAPA 2: CONFIGURAÇÃO DE EQUIPE & ACESSOS (APENAS PARA NOVA LOJA) */}
                 {!editingStore && modalStep === 2 && (
-                  <div className="space-y-4 animate-in fade-in duration-200">
-                    
-                    {/* Banner Informativo de Preservação de Senha */}
-                    <div className="p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 text-xs text-indigo-950 space-y-1.5">
-                      <div className="flex items-center gap-2 font-black text-indigo-900 uppercase">
-                        <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
-                        <span>Preservação Estrita de Senhas & Vínculo Multi-Loja</span>
-                      </div>
-                      <p className="text-[11px] text-indigo-900 leading-relaxed">
-                        Se você (Dono do SaaS) ou um colaborador parceiro já possuírem cadastro na plataforma, basta selecionar <strong>"Vincular Existente"</strong>. A senha atual e privilégios existentes são <strong>100% mantidos</strong> sem qualquer risco de sobreposição.
-                      </p>
-                    </div>
-
-                    {/* Resumo da Cota */}
-                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between text-xs font-semibold gap-3">
+                  <div className="space-y-5 animate-in fade-in duration-150">
+                    {/* Cabeçalho enxuto da etapa */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 text-xs">
                       <div>
-                        <span className="text-slate-500 block text-[10px] uppercase font-bold">Loja:</span>
-                        <span className="font-extrabold text-slate-900">{formStore.name} ({formStore.city}/{formStore.state})</span>
+                        <span className="font-black text-slate-900 text-sm block">{formStore.name}</span>
+                        <span className="text-slate-500">{formStore.city}/{formStore.state}</span>
                       </div>
-                      <div className="text-right">
-                        <span className="text-slate-500 block text-[10px] uppercase font-bold">Governança de Acessos:</span>
-                        <span className="font-black text-emerald-700">
-                          Até 10 acessos pela loja • Dono do App ilimitado ({teamMembers.length} na lista)
-                        </span>
-                      </div>
+                      <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                        {teamMembers.length} {teamMembers.length === 1 ? 'membro' : 'membros'} • Cota loja até 10
+                      </span>
                     </div>
 
                     {/* Lista Dinâmica de Colaboradores (Responsável + quantos quiser adicionar livremente) */}
@@ -1446,8 +1436,8 @@ export const StoresManager: React.FC = () => {
 
               </div>
 
-              {/* Footer Fixo com Navegação Dinâmica */}
-              <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50 shrink-0 space-y-3">
+              {/* Footer Alinhado à Direita */}
+              <div className="px-6 sm:px-8 py-4 border-t border-slate-100 bg-slate-50 space-y-3">
                 {modalError && (
                   <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-start space-x-2.5">
                     <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
@@ -1455,21 +1445,21 @@ export const StoresManager: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex items-center space-x-3">
+                <div className="flex items-center justify-end gap-3">
                   {editingStore ? (
                     <>
                       <button
                         type="button"
                         disabled={isSubmittingStore}
                         onClick={() => setIsStoreModalOpen(false)}
-                        className="w-1/3 py-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs uppercase disabled:opacity-50 transition-colors cursor-pointer"
+                        className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         Cancelar
                       </button>
                       <button
                         type="submit"
                         disabled={isSubmittingStore}
-                        className="w-2/3 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider shadow-emerald-glow transition-all flex items-center justify-center space-x-2 disabled:opacity-50 cursor-pointer"
+                        className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center space-x-2 disabled:opacity-50 cursor-pointer"
                       >
                         {isSubmittingStore ? (
                           <>
@@ -1487,16 +1477,16 @@ export const StoresManager: React.FC = () => {
                         type="button"
                         disabled={isSubmittingStore}
                         onClick={() => setIsStoreModalOpen(false)}
-                        className="w-1/3 py-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs uppercase disabled:opacity-50 transition-colors cursor-pointer"
+                        className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         Cancelar
                       </button>
                       <button
                         type="button"
                         onClick={handleAdvanceToStep2}
-                        className="w-2/3 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider shadow-emerald-glow transition-all flex items-center justify-center space-x-2 cursor-pointer"
+                        className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center space-x-2 cursor-pointer"
                       >
-                        <span>Avançar para Equipe (Passo 2)</span>
+                        <span>Avançar para Colaboradores</span>
                         <ChevronRight className="w-4 h-4" />
                       </button>
                     </>
@@ -1506,15 +1496,15 @@ export const StoresManager: React.FC = () => {
                         type="button"
                         disabled={isSubmittingStore}
                         onClick={() => setModalStep(1)}
-                        className="w-1/3 py-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs uppercase disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <ChevronLeft className="w-4 h-4" />
-                        <span>Voltar</span>
+                        <span>Etapa Anterior</span>
                       </button>
                       <button
                         type="submit"
                         disabled={isSubmittingStore}
-                        className="w-2/3 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider shadow-emerald-glow transition-all flex items-center justify-center space-x-2 disabled:opacity-50 cursor-pointer"
+                        className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center space-x-2 disabled:opacity-50 cursor-pointer"
                       >
                         {isSubmittingStore ? (
                           <>
@@ -1534,21 +1524,8 @@ export const StoresManager: React.FC = () => {
               </div>
 
             </form>
-
           </div>
         </div>
-      )}
-
-      {/* MODAL DE GESTÃO DE USUÁRIOS E LIMITES POR LOJA */}
-      {selectedStoreForUsers && (
-        <StoreUsersModal
-          isOpen={isUsersModalOpen}
-          onClose={() => {
-            setIsUsersModalOpen(false);
-            setSelectedStoreForUsers(null);
-          }}
-          store={selectedStoreForUsers}
-        />
       )}
 
       {/* MODAL DE VISUALIZAÇÃO DO CONTRATO B2B E ASSINATURA */}

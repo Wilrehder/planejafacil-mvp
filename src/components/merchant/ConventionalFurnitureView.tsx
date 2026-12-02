@@ -14,7 +14,8 @@ import {
   CreditCard,
   AlertCircle,
   Loader2,
-  Tag
+  Tag,
+  ArrowLeft
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { getRolePermissions } from '../../lib/permissions';
@@ -170,8 +171,9 @@ export const ConventionalFurnitureView: React.FC<ConventionalFurnitureViewProps>
 
   return (
     <div className="space-y-6 text-left font-sans">
-      
-      {/* Top Banner */}
+      {!isFurnitureModalOpen && (
+        <>
+          {/* Top Banner */}
       <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center space-x-2 text-xs font-black text-amber-600 uppercase tracking-wider mb-1">
@@ -352,29 +354,31 @@ export const ConventionalFurnitureView: React.FC<ConventionalFurnitureViewProps>
             </div>
           )}
         </div>
+        </>
+      )}
 
-      {/* MODAL NOVO / EDITAR MÓVEL CONVENCIONAL */}
+      {/* TELA COMPLETA INLINE NOVO / EDITAR MÓVEL CONVENCIONAL */}
       {isFurnitureModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-5 shadow-2xl border border-slate-200 my-6 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="bg-white rounded-2xl w-full p-6 sm:p-8 space-y-6 shadow-xs border border-slate-200 animate-in fade-in duration-150">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsFurnitureModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Voltar para Catálogo
+              </button>
               <div>
                 <h3 className="text-lg font-black text-slate-900">
                   {editingFurniture ? 'Editar Móvel Convencional' : 'Cadastrar Móvel Convencional'}
                 </h3>
-                <p className="text-xs text-slate-500 font-medium">
-                  Insira as especificações e a margem de ganho da loja.
-                </p>
               </div>
-              <button
-                onClick={() => setIsFurnitureModalOpen(false)}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-700"
-              >
-                ✕
-              </button>
             </div>
+          </div>
 
-            <form onSubmit={handleSaveFurniture} className="space-y-4 text-xs">
+          <form onSubmit={handleSaveFurniture} className="space-y-5 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Nome do Produto *</label>
                 <input
@@ -515,7 +519,6 @@ export const ConventionalFurnitureView: React.FC<ConventionalFurnitureViewProps>
               </div>
             </form>
           </div>
-        </div>
       )}
 
     </div>

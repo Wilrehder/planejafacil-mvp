@@ -14,6 +14,7 @@ import {
   Check,
   FileText,
   Pencil,
+  ArrowLeft,
 } from 'lucide-react';
 import { StoreOrder, TechnicalAssistance } from '../../types';
 import { listTechnicalAssistances, upsertTechnicalAssistance } from '../../lib/afterSalesService';
@@ -200,7 +201,9 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
 
   return (
     <div className="space-y-4 text-left">
-      {/* Cabeçalho */}
+      {!isFormOpen && (
+        <>
+          {/* Cabeçalho */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
@@ -382,27 +385,32 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
 
-      {/* Modal Cadastro / Edição */}
+      {/* Tela Completa Inline de Cadastro / Edição */}
       {isFormOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <form
-            onSubmit={handleSave}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl p-6 space-y-4 text-left my-6"
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h4 className="text-sm font-black text-slate-900">
-                  {editingItem ? 'Atualizar Assistência Técnica (SAC)' : 'Registrar Nova Assistência Técnica'}
-                </h4>
-                <p className="text-[11px] text-slate-500">
-                  Aparece na Agenda para Montador, Vendedor e Gerente. Custos vão para Contas a Pagar.
-                </p>
-              </div>
-              <button type="button" onClick={() => setIsFormOpen(false)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-5 h-5" />
+        <form
+          onSubmit={handleSave}
+          className="bg-white rounded-2xl shadow-xs border border-slate-200 w-full p-6 sm:p-8 space-y-5 text-left animate-in fade-in duration-150"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsFormOpen(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Voltar
               </button>
+              <div>
+                <h4 className="text-base sm:text-lg font-black text-slate-900">
+                  {editingItem ? 'Atualizar Assistência Técnica (SAC)' : 'Registrar Assistência Técnica'}
+                </h4>
+              </div>
             </div>
+          </div>
 
             <div className="space-y-3 text-xs">
               {!fixedOrderId && (
@@ -548,7 +556,6 @@ export const AfterSalesView: React.FC<AfterSalesViewProps> = ({
               </button>
             </div>
           </form>
-        </div>
       )}
     </div>
   );
