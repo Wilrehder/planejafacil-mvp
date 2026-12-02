@@ -446,11 +446,11 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-black uppercase text-[#1B2B48] flex items-center space-x-2">
-                    <Armchair className="w-4 h-4 text-indigo-600" />
+                    <Armchair className="w-4 h-4 text-slate-700" />
                     <span>Adicionar Móveis Convencionais (Opcional)</span>
                   </label>
                   {conventionalTotal > 0 && (
-                    <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
+                    <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-300">
                       Total: {formatBRL(conventionalTotal)}
                     </span>
                   )}
@@ -460,7 +460,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                   <select
                     value={selectedFurnitureId}
                     onChange={(e) => setSelectedFurnitureId(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
                   >
                     <option value="">Selecione um móvel do catálogo da loja...</option>
                     {furnitureCatalog.map(f => (
@@ -482,7 +482,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                     type="button"
                     onClick={handleAddFurniture}
                     disabled={!selectedFurnitureId}
-                    className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl font-bold flex items-center space-x-1 transition-colors cursor-pointer"
+                    className="px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl font-bold flex items-center space-x-1 transition-colors cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Adicionar</span>
@@ -498,7 +498,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                           <span className="text-slate-500">({item.quantity}x {formatBRL(item.salePrice)})</span>
                         </div>
                         <div className="flex items-center space-x-3">
-                          <span className="font-bold text-indigo-700">{formatBRL(item.total)}</span>
+                          <span className="font-bold text-slate-900">{formatBRL(item.total)}</span>
                           <button
                             type="button"
                             onClick={() => handleRemoveFurniture(idx)}
@@ -723,7 +723,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                           <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
                             {alloc.method === 'pix' && <QrCode className="w-4 h-4 text-emerald-600" />}
                             {alloc.method === 'cartao_vista' && <CreditCard className="w-4 h-4 text-blue-600" />}
-                            {alloc.method === 'cartao_parcelado' && <CreditCard className="w-4 h-4 text-indigo-600" />}
+                            {alloc.method === 'cartao_parcelado' && <CreditCard className="w-4 h-4 text-slate-700" />}
                             {alloc.method === 'financeira' && <Landmark className="w-4 h-4 text-amber-600" />}
                           </div>
                           <div>

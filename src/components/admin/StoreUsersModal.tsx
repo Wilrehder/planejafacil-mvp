@@ -247,7 +247,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
             <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5 flex-wrap">
               <span>Equipe — {store.name}</span>
               <span className={`px-2.5 py-0.5 rounded-lg text-xs font-black uppercase ${
-                planTier === 'pro' ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-slate-100 text-slate-800 border border-slate-200'
+                planTier === 'pro' ? 'bg-slate-900 text-white border border-slate-900' : 'bg-slate-100 text-slate-800 border border-slate-200'
               }`}>
                 Plano {planTier.toUpperCase()}
               </span>
@@ -295,7 +295,7 @@ export const StoreUsersModal: React.FC<StoreUsersModalProps> = ({ isOpen, onClos
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
               <Users className="w-4 h-4" />
             </div>
             <div>

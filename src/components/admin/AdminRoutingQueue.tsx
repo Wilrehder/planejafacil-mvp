@@ -456,7 +456,7 @@ export const AdminRoutingQueue: React.FC = () => {
                             </span>
                           )}
                           {lead.assignment_reason === 'nearby_coverage_fallback' && (
-                            <span className="text-[10px] font-bold uppercase bg-purple-50 text-purple-700 px-2 py-0.5 rounded border border-purple-200">
+                            <span className="text-[10px] font-bold uppercase bg-slate-100 text-slate-800 px-2 py-0.5 rounded border border-slate-300">
                               P2: Cobertura Regional
                             </span>
                           )}

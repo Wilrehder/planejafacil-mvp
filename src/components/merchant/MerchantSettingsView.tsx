@@ -414,7 +414,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
           <div className="lg:col-span-7 bg-white p-6 sm:p-7 rounded-3xl border border-slate-200 shadow-sm space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center font-black">
+                <div className="w-9 h-9 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center font-black">
                   <Landmark className="w-4 h-4" />
                 </div>
                 <div>
@@ -427,7 +427,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                 <button
                   type="button"
                   onClick={handleOpenNewPartner}
-                  className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs transition-all shadow-md flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs transition-all shadow-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Nova Financeira</span>
@@ -447,7 +447,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   <button
                     type="button"
                     onClick={handleOpenNewPartner}
-                    className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 text-xs font-bold transition-colors cursor-pointer"
+                    className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 text-xs font-bold transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Cadastrar Primeira Financeira</span>
@@ -463,10 +463,10 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-black">
+                        <span className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-black">
                           <Landmark className="w-4 h-4" />
                         </span>
-                        <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 text-[10px] font-black uppercase">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-black uppercase">
                           Até {partner.maxInstallments}x
                         </span>
                       </div>
@@ -475,7 +475,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                         <h4 className="text-sm font-black text-slate-900">{partner.name}</h4>
                         <div className="text-xs text-slate-500 mt-1 flex items-center justify-between">
                           <span>Taxa de Retenção:</span>
-                          <strong className="text-purple-900 font-black">{partner.retentionPercentage}%</strong>
+                          <strong className="text-slate-900 font-black">{partner.retentionPercentage}%</strong>
                         </div>
                         <div className="text-xs text-slate-500 flex items-center justify-between mt-0.5">
                           <span>Limite de Parcelas:</span>
@@ -509,12 +509,12 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
               </div>
             )}
 
-            <div className="p-3.5 bg-purple-50/70 border border-purple-200/80 rounded-2xl text-[11px] text-purple-900 space-y-1">
-              <span className="font-black flex items-center gap-1">
-                <Percent className="w-3.5 h-3.5 text-purple-600" />
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-[11px] text-slate-700 space-y-1">
+              <span className="font-black flex items-center gap-1 text-slate-900">
+                <Percent className="w-3.5 h-3.5 text-slate-700" />
                 Dica de Uso:
               </span>
-              <p className="text-purple-900/90 leading-relaxed">
+              <p className="text-slate-600 leading-relaxed">
                 Você pode cadastrar tanto bancos oficiais (ex: Santander, BV) quanto regras de crediário próprio ou acréscimos percentuais especiais praticados pela sua loja.
               </p>
             </div>
@@ -721,7 +721,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   value={partnerName}
                   onChange={(e) => setPartnerName(e.target.value)}
                   placeholder="Ex: Santander Financiamentos, BV Financeira, Losango"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-black text-xs text-slate-800 outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-600/20"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-black text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/15"
                 />
               </div>
 
@@ -737,7 +737,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                       value={partnerRetention}
                       onChange={(e) => setPartnerRetention(e.target.value)}
                       placeholder="10.0"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-black text-xs text-slate-800 outline-none focus:border-purple-600 pr-8"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-black text-xs text-slate-800 outline-none focus:border-slate-900 pr-8"
                     />
                     <span className="absolute right-3.5 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-xs">%</span>
                   </div>
@@ -750,7 +750,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   <select
                     value={partnerMaxInstallments}
                     onChange={(e) => setPartnerMaxInstallments(Number(e.target.value))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-black text-xs text-slate-800 outline-none focus:border-purple-600 bg-white"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-black text-xs text-slate-800 outline-none focus:border-slate-900 bg-white"
                   >
                     {[6, 10, 12, 18, 24, 30, 36, 48].map((n) => (
                       <option key={n} value={n}>{n}x</option>
@@ -770,7 +770,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                 <button
                   type="submit"
                   disabled={isSavingPartner}
-                  className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-extrabold text-xs shadow-md flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-extrabold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   {isSavingPartner ? (
                     <>

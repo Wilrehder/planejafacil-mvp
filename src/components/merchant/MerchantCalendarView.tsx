@@ -64,9 +64,9 @@ function getKindStyle(kind: CalendarEventKind): { bg: string; text: string; dot:
     case 'assistencia':
       return { bg: 'bg-orange-50 border-orange-200', text: 'text-orange-900', dot: 'bg-orange-500', label: 'Assistência (SAC)' };
     case 'aniversario_cliente':
-      return { bg: 'bg-pink-50 border-pink-200', text: 'text-pink-800', dot: 'bg-pink-500', label: 'Aniversário' };
+      return { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-800', dot: 'bg-amber-500', label: 'Aniversário' };
     case 'aniversario_equipe':
-      return { bg: 'bg-purple-50 border-purple-200', text: 'text-purple-800', dot: 'bg-purple-500', label: 'Equipe' };
+      return { bg: 'bg-slate-100 border-slate-300', text: 'text-slate-800', dot: 'bg-slate-600', label: 'Equipe' };
     case 'conta_pagar':
       return { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-900', dot: 'bg-amber-500', label: 'Conta' };
   }
@@ -391,7 +391,7 @@ export const MerchantCalendarView: React.FC<MerchantCalendarViewProps> = ({
           { key: 'visitas', label: 'Visitas', dot: 'bg-blue-500' },
           { key: 'logistica', label: 'Entregas & Montagens', dot: 'bg-emerald-500' },
           { key: 'assistencia', label: 'Assistência Técnica', dot: 'bg-orange-500' },
-          { key: 'aniversarios', label: 'Aniversários', dot: 'bg-pink-500' },
+          { key: 'aniversarios', label: 'Aniversários', dot: 'bg-amber-500' },
           ...(isOwner ? [{ key: 'contas', label: 'Contas a Pagar', dot: 'bg-amber-500' }] : []),
         ].map((f) => {
           const active = activeFilters[f.key as keyof typeof activeFilters];

@@ -435,10 +435,10 @@ export const SettingsView: React.FC = () => {
               </div>
 
               {/* Taxa de Usuário Adicional (Acesso Extra) */}
-              <div className="p-5 rounded-2xl bg-gradient-to-r from-slate-50 to-purple-50/40 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-purple-600" />
+                    <Users className="w-4 h-4 text-slate-700" />
                     <span>Valor por Acesso Extra (/mês)</span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
@@ -454,7 +454,7 @@ export const SettingsView: React.FC = () => {
                     step="1"
                     value={saasPlans.extraUserPrice}
                     onChange={(e) => setSaasPlans(prev => ({ ...prev, extraUserPrice: Number(e.target.value) }))}
-                    className="w-full pl-10 pr-3 py-2 rounded-xl border border-slate-300 text-sm font-extrabold text-slate-900 outline-none focus:border-purple-600 bg-white"
+                    className="w-full pl-10 pr-3 py-2 rounded-xl border border-slate-300 text-sm font-extrabold text-slate-900 outline-none focus:border-slate-900 bg-white"
                   />
                 </div>
               </div>
@@ -777,7 +777,7 @@ export const SettingsView: React.FC = () => {
               <div className="p-5 rounded-3xl border border-slate-200 bg-gradient-to-r from-slate-900 via-[#1B2B48] to-[#0A192F] text-white space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-500 via-pink-500 to-blue-500 flex items-center justify-center font-bold text-lg shadow-md">
+                    <div className="w-10 h-10 rounded-2xl bg-slate-800 border border-slate-700 text-white flex items-center justify-center font-bold text-lg shadow-md">
                       M
                     </div>
                     <div>

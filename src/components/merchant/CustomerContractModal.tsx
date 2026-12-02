@@ -302,7 +302,7 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <QrCode className="w-4 h-4 text-indigo-600" />
+            <QrCode className="w-4 h-4 text-slate-700" />
             <span>Assinatura Digital (Link / QR Code)</span>
           </button>
 

@@ -901,9 +901,9 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
                       });
                       setIsContractModalOpen(true);
                     }}
-                    className="w-full py-3.5 px-4 rounded-2xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 font-extrabold text-xs flex items-center justify-center space-x-2 transition-colors cursor-pointer shadow-xs"
+                    className="w-full py-3.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-extrabold text-xs flex items-center justify-center space-x-2 transition-colors cursor-pointer shadow-xs"
                   >
-                    <FileSignature className="w-4 h-4 text-indigo-600" />
+                    <FileSignature className="w-4 h-4 text-slate-700" />
                     <span>Emitir / Assinar Contrato Comercial</span>
                   </button>
                   {/* Composição Consolidada do Pedido (Promob + Móveis Convencionais + Taxa de Pagamento) */}

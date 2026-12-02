@@ -84,7 +84,7 @@ export const LeadsTable: React.FC = () => {
       case 'em_atendimento':
         return <span className="px-2.5 py-1 text-[11px] font-extrabold uppercase rounded-full bg-amber-50 text-amber-700 border border-amber-200">Em Atendimento</span>;
       case 'orcado':
-        return <span className="px-2.5 py-1 text-[11px] font-extrabold uppercase rounded-full bg-purple-50 text-purple-700 border border-purple-200">Orçado</span>;
+        return <span className="px-2.5 py-1 text-[11px] font-extrabold uppercase rounded-full bg-slate-100 text-slate-800 border border-slate-300">Orçado</span>;
       case 'convertido':
         return <span className="px-2.5 py-1 text-[11px] font-extrabold uppercase rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Venda Realizada</span>;
       default:

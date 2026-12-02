@@ -182,7 +182,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
   if (!isPro) {
     return (
       <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 text-center max-w-2xl mx-auto space-y-4 shadow-sm animate-in fade-in duration-300">
-        <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-purple-600 via-pink-500 to-amber-500 text-white flex items-center justify-center mx-auto shadow-lg">
+        <div className="w-16 h-16 rounded-3xl bg-slate-900 text-white flex items-center justify-center mx-auto shadow-md">
           <InstagramIcon className="w-8 h-8" />
         </div>
         <div className="space-y-1">
@@ -209,12 +209,12 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
       {/* Banner Principal com Meta Branding */}
       <div className="bg-gradient-to-r from-slate-900 via-[#1B2B48] to-[#0A192F] p-6 sm:p-8 rounded-3xl text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-6 border border-slate-800 relative overflow-hidden">
         
-        {/* Glow decorativo */}
-        <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-gradient-to-tr from-purple-500 to-pink-500 rounded-full blur-3xl opacity-20 pointer-events-none" />
+        {/* Detalhe decorativo discreto */}
+        <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-slate-700 rounded-full blur-3xl opacity-20 pointer-events-none" />
 
         <div className="space-y-2 relative z-10 max-w-xl">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-purple-500 to-pink-500 text-white text-[10px] font-black uppercase tracking-wider">
+            <span className="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-100 text-[10px] font-black uppercase tracking-wider">
               Meta Graph API & Webhooks
             </span>
             <span className="text-xs text-emerald-400 font-bold flex items-center gap-1">
@@ -249,7 +249,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
           ) : (
             <button
               onClick={() => setIsConnectModalOpen(true)}
-              className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-500 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-blue-500/30 flex items-center gap-2 transition-all"
+              className="px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider shadow-md flex items-center gap-2 transition-all cursor-pointer"
             >
               <FacebookIcon className="w-4 h-4" />
               <span>Conectar com a Meta (Facebook / Insta)</span>
@@ -281,7 +281,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
         {/* Card Instagram */}
         <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 via-pink-500 to-amber-500 text-white flex items-center justify-center shadow-md">
+            <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-xs">
               <InstagramIcon className="w-5 h-5" />
             </div>
             <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
@@ -306,7 +306,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
                 disabled={!integration?.isConnected}
                 checked={integration?.captureInstagramComments ?? true}
                 onChange={() => handleToggleChannel('captureInstagramComments')}
-                className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500"
+                className="w-4 h-4 text-slate-900 rounded border-slate-300 focus:ring-slate-800"
               />
             </label>
 
@@ -317,7 +317,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
                 disabled={!integration?.isConnected}
                 checked={integration?.captureInstagramDirects ?? true}
                 onChange={() => handleToggleChannel('captureInstagramDirects')}
-                className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500"
+                className="w-4 h-4 text-slate-900 rounded border-slate-300 focus:ring-slate-800"
               />
             </label>
           </div>
@@ -412,7 +412,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-purple-600" />
+              <Sparkles className="w-4 h-4 text-slate-700" />
               <h3 className="font-extrabold text-slate-900 text-base">
                 Simulador do Robô Meta (Teste em Tempo Real)
               </h3>
@@ -424,7 +424,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
 
           <div className="text-right">
             <span className="text-[11px] font-bold text-slate-400 uppercase">Total Capturados</span>
-            <div className="text-xl font-black text-purple-700">{integration?.leadsGeneratedCount || 0} leads</div>
+            <div className="text-xl font-black text-slate-900">{integration?.leadsGeneratedCount || 0} leads</div>
           </div>
         </div>
 
@@ -434,7 +434,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
             <select
               value={simChannel}
               onChange={(e) => setSimChannel(e.target.value as any)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-purple-600"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900"
             >
               <option value="instagram_comment">📸 Instagram — Comentário em Post</option>
               <option value="instagram_direct">💬 Instagram — Direct Message (DM)</option>
@@ -451,7 +451,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
               value={simAuthor}
               onChange={(e) => setSimAuthor(e.target.value)}
               placeholder="Ex: Amanda Prado"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-600"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
           </div>
 
@@ -463,7 +463,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
               value={simMessage}
               onChange={(e) => setSimMessage(e.target.value)}
               placeholder="Ex: Quanto custa essa cozinha?"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-600"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
           </div>
 
@@ -471,7 +471,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
             <button
               type="submit"
               disabled={simulating || !integration?.isConnected}
-              className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs uppercase tracking-wider shadow-md shadow-purple-600/20 transition-all flex items-center gap-2 disabled:opacity-50"
+              className="px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs uppercase tracking-wider shadow-xs transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               {simulating ? (
                 <>
@@ -548,7 +548,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
                   required
                   value={connectionForm.instaUser}
                   onChange={(e) => setConnectionForm({ ...connectionForm, instaUser: e.target.value })}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-600"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
               </div>
 

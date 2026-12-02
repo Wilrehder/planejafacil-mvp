@@ -135,7 +135,7 @@ export const Navbar: React.FC = () => {
                         role === 'admin' ? 'bg-[#EBF7EC] text-[#1B2B48] font-bold' : 'text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="p-1.5 rounded-lg bg-purple-100 text-purple-600">
+                      <div className="p-1.5 rounded-lg bg-slate-100 text-slate-700">
                         <ShieldCheck className="w-4 h-4" />
                       </div>
                       <div>

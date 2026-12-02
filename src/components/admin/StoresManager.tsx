@@ -80,9 +80,7 @@ export const StoresManager: React.FC = () => {
   const [availableUsers, setAvailableUsers] = useState<AvailableUser[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
 
-  const [teamMembers, setTeamMembers] = useState<MemberDraft[]>([
-    createEmptyMemberDraft('store_owner'),
-  ]);
+  const [teamMembers, setTeamMembers] = useState<MemberDraft[]>([]);
   const [editingMemberDraft, setEditingMemberDraft] = useState<MemberDraft | null>(null);
   const [editingMemberIndex, setEditingMemberIndex] = useState<number | null>(null);
   const [memberFormError, setMemberFormError] = useState<string | null>(null);
@@ -190,9 +188,7 @@ export const StoresManager: React.FC = () => {
       tempPassword: 'PlanejaFacil2026!',
       mustChangePassword: true,
     });
-    setTeamMembers([
-      createEmptyMemberDraft('store_owner'),
-    ]);
+    setTeamMembers([]);
     setEditingMemberDraft(null);
     setEditingMemberIndex(null);
     setMemberFormError(null);
@@ -344,21 +340,6 @@ export const StoresManager: React.FC = () => {
       return;
     }
 
-    // Auto-preenche o Membro 1 caso ainda não tenha sido alterado
-    setTeamMembers((prev) => {
-      const first = prev[0] || createEmptyMemberDraft('store_owner');
-      const updatedFirst: MemberDraft = {
-        ...first,
-        name: first.name.trim() || formStore.responsibleName.trim() || formStore.name.trim(),
-        email: first.email.trim() || formStore.ownerEmail.trim() || formStore.email.trim(),
-        profile: {
-          ...first.profile,
-          mobilePhone: (first.profile?.mobilePhone || '').trim() || formStore.phone.trim(),
-        },
-      };
-      return [updatedFirst, ...prev.slice(1)];
-    });
-
     setEditingMemberDraft(null);
     setEditingMemberIndex(null);
     setMemberFormError(null);
@@ -389,12 +370,7 @@ export const StoresManager: React.FC = () => {
       const normalizedEmail = editingMemberDraft.email.trim().toLowerCase();
       const cpfDigits = editingMemberDraft.cpf.replace(/\D/g, '');
 
-      if (editingMemberIndex === 0) {
-        if (!normalizedEmail) {
-          setMemberFormError('Informe o e-mail de login do Responsável Principal.');
-          return;
-        }
-      } else if (!normalizedEmail && cpfDigits.length !== 11) {
+      if (!normalizedEmail && cpfDigits.length !== 11) {
         setMemberFormError('Informe o e-mail ou CPF completo (11 dígitos) do colaborador.');
         return;
       }
@@ -481,22 +457,13 @@ export const StoresManager: React.FC = () => {
       ? parsedPrice 
       : (formStore.plan === 'Pro' ? 219.90 : 119.90);
 
-    // Validação de equipe quando for nova loja (Passo 2)
+    // Validação opcional de equipe quando for nova loja (Passo 2) — permite cadastrar 0, 1 ou N colaboradores
     if (!editingStore) {
-      const owner = teamMembers[0];
-      if (!owner?.name.trim()) {
-        setModalError('Informe o Nome Completo do Responsável Principal (Colaborador 1).');
-        return;
-      }
-      if (!owner?.email.trim()) {
-        setModalError('Informe o E-mail de Login do Responsável Principal (Colaborador 1).');
-        return;
-      }
-      for (let i = 1; i < teamMembers.length; i++) {
+      for (let i = 0; i < teamMembers.length; i++) {
         const m = teamMembers[i];
         if (m.mode === 'new' && (m.name.trim() || m.email.trim() || m.cpf.trim())) {
           if (!m.name.trim()) {
-            setModalError(`Informe o Nome Completo do Colaborador ${i + 1} (ou remova o card).`);
+            setModalError(`Informe o Nome Completo do Colaborador ${i + 1} (ou remova da lista).`);
             return;
           }
           const cpfDigits = m.cpf.replace(/\D/g, '');
@@ -535,56 +502,31 @@ export const StoresManager: React.FC = () => {
           text: `Loja "${formStore.name}" atualizada com sucesso!`,
         });
       } else {
-        const owner = teamMembers[0];
         const provRes = await provisionStoreAndUser({
           name: formStore.name.trim(),
           cnpj: formStore.cnpj.trim(),
-          responsibleName: formStore.responsibleName.trim() || owner.name.trim() || formStore.name.trim(),
+          responsibleName: formStore.responsibleName.trim() || formStore.name.trim(),
           cityIbgeCode: formStore.cityIbgeCode || undefined,
           cityName: formStore.city.trim(),
           stateUf: formStore.state,
           phone: formStore.phone.trim(),
           whatsapp: formStore.whatsapp.trim() || formStore.phone.trim(),
-          email: formStore.email.trim() || owner.email.trim(),
+          email: formStore.email.trim() || formStore.ownerEmail.trim() || undefined,
           planTier: formStore.plan.toLowerCase() as any,
           contractedPrice: monthlyRev,
           billingDueDay: Number(formStore.billingDueDay) || 10,
           isRoutingEnabled: formStore.routingEnabled && formStore.status === 'Ativa',
-          ownerEmail: owner.email.trim().toLowerCase(),
-          ownerName: owner.name.trim(),
-          tempPassword: owner.tempPassword.trim() || 'PlanejaFacil2026!',
-          mustChangePassword: formStore.mustChangePassword ?? true,
+          ownerEmail: undefined,
+          ownerName: undefined,
           hasRetentionClause: formStore.hasRetentionClause,
           retentionMonths: formStore.retentionMonths,
         });
 
         const newTenantId = provRes?.tenant_id;
-        const ownerUserId = provRes?.user_id;
 
-        // Salva ficha cadastral completa / CPF / metas do Responsável Principal se preenchidos
-        if (newTenantId && ownerUserId && owner.mode === 'new') {
-          try {
-            await upsertStoreTeamMember({
-              tenantId: newTenantId,
-              userId: ownerUserId,
-              fullName: owner.name.trim(),
-              cpf: owner.cpf || undefined,
-              email: owner.email.trim().toLowerCase(),
-              role: owner.role,
-              monthlyGoal: parseFloat(owner.monthlyGoal) || 0,
-              commissionPct: parseFloat(owner.commissionPct) || 0,
-              isActive: true,
-              isInLeadQueue: owner.role === 'store_operator',
-              profile: owner.profile,
-            });
-          } catch (err) {
-            console.warn('[StoresManager] Erro ao complementar ficha do responsável:', err);
-          }
-        }
-
-        // Vincula ou cria todos os colaboradores adicionais inseridos dinamicamente
-        if (newTenantId && teamMembers.length > 1) {
-          for (const m of teamMembers.slice(1)) {
+        // Vincula ou cria apenas os colaboradores adicionados explicitamente pelo usuário
+        if (newTenantId && teamMembers.length > 0) {
+          for (const m of teamMembers) {
             try {
               if (m.mode === 'existing' && m.existingUserId && m.email.trim()) {
                 await createStoreUser({
@@ -610,7 +552,7 @@ export const StoresManager: React.FC = () => {
                 });
               }
             } catch (err) {
-              console.warn(`[StoresManager] Erro ao cadastrar colaborador adicional (${m.name}):`, err);
+              console.warn(`[StoresManager] Erro ao cadastrar colaborador (${m.name}):`, err);
             }
           }
         }
@@ -618,7 +560,10 @@ export const StoresManager: React.FC = () => {
         await refreshStores();
         setFeedbackBanner({
           type: 'success',
-          text: `Loja "${formStore.name}" cadastrada com sucesso! Equipe e acessos configurados com preservação de credenciais.`,
+          text:
+            teamMembers.length > 0
+              ? `Loja "${formStore.name}" cadastrada com sucesso (${teamMembers.length} ${teamMembers.length === 1 ? 'acesso configurado' : 'acessos configurados'})!`
+              : `Loja "${formStore.name}" cadastrada com sucesso!`,
         });
       }
       setIsStoreModalOpen(false);
@@ -902,7 +847,7 @@ export const StoresManager: React.FC = () => {
                                 setSelectedStoreForUsers({ id: store.id, name: store.name, city: store.city });
                                 setIsUsersModalOpen(true);
                               }}
-                              className="px-3.5 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs border border-purple-200 transition-all inline-flex items-center space-x-1.5 cursor-pointer"
+                              className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-200 transition-all inline-flex items-center space-x-1.5 cursor-pointer"
                               title="Gerenciar usuários (Gerente, Vendedor, Montador) e limites de acesso"
                             >
                               <Users className="w-3.5 h-3.5" />
@@ -1504,89 +1449,103 @@ export const StoresManager: React.FC = () => {
                         </div>
 
                         {/* Lista Limpa de Acessos */}
-                        <div className="overflow-x-auto border border-slate-200 rounded-2xl">
-                          <table className="w-full text-left border-collapse">
-                            <thead>
-                              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
-                                <th className="py-3 px-4">Colaborador</th>
-                                <th className="py-3 px-4">Login (E-mail / CPF)</th>
-                                <th className="py-3 px-4">Perfil</th>
-                                <th className="py-3 px-4">Meta / Comissão</th>
-                                <th className="py-3 px-4 text-right">Ações</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 text-xs bg-white">
-                              {teamMembers.map((member, index) => {
-                                const roleMeta = STORE_ROLE_META[member.role];
-                                const needsOwnerEmail = index === 0 && member.mode === 'new' && !member.email.trim();
-                                const hasLogin = Boolean(member.email.trim() || member.cpf.trim());
-                                const showMetrics = ['store_owner', 'store_manager', 'store_operator'].includes(member.role);
+                        {teamMembers.length === 0 ? (
+                          <div className="p-8 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 text-center space-y-3">
+                            <div className="w-10 h-10 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center mx-auto">
+                              <Users className="w-5 h-5" />
+                            </div>
+                            <div className="space-y-1">
+                              <p className="text-sm font-bold text-slate-900">Nenhum acesso adicionado ainda</p>
+                              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                                Adicione colaboradores agora ou finalize o cadastro da loja para configurar a equipe depois.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMemberDraft(createEmptyMemberDraft('store_operator'));
+                                setEditingMemberIndex(null);
+                                setMemberFormError(null);
+                                setModalError(null);
+                              }}
+                              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <UserPlus className="w-4 h-4" />
+                              <span>+ Adicionar Colaborador</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                            <table className="w-full text-left border-collapse">
+                              <thead>
+                                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                                  <th className="py-3 px-4">Colaborador</th>
+                                  <th className="py-3 px-4">Login (E-mail / CPF)</th>
+                                  <th className="py-3 px-4">Perfil</th>
+                                  <th className="py-3 px-4">Meta / Comissão</th>
+                                  <th className="py-3 px-4 text-right">Ações</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 text-xs bg-white">
+                                {teamMembers.map((member, index) => {
+                                  const roleMeta = STORE_ROLE_META[member.role];
+                                  const hasLogin = Boolean(member.email.trim() || member.cpf.trim());
+                                  const showMetrics = ['store_owner', 'store_manager', 'store_operator'].includes(member.role);
 
-                                return (
-                                  <tr key={member.id} className="hover:bg-slate-50/70 transition-colors">
-                                    <td className="py-3.5 px-4">
-                                      <div className="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
-                                        <span>{member.name.trim() || `Colaborador ${index + 1}`}</span>
-                                        {index === 0 && (
-                                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                            Responsável
+                                  return (
+                                    <tr key={member.id} className="hover:bg-slate-50/70 transition-colors">
+                                      <td className="py-3.5 px-4">
+                                        <div className="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                                          <span>{member.name.trim() || `Colaborador ${index + 1}`}</span>
+                                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                            {member.mode === 'existing' ? 'Vinculado' : 'Novo'}
                                           </span>
-                                        )}
-                                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
-                                          {member.mode === 'existing' ? 'Vinculado' : 'Novo'}
-                                        </span>
-                                        {needsOwnerEmail && (
-                                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                                            Falta e-mail
-                                          </span>
-                                        )}
-                                      </div>
-                                    </td>
-                                    <td className="py-3.5 px-4 text-slate-600">
-                                      {hasLogin ? (
-                                        <div className="space-y-0.5">
-                                          {member.email.trim() && <div className="font-medium text-slate-800">{member.email}</div>}
-                                          {member.cpf.trim() && <div className="font-mono text-[11px] text-slate-500">{member.cpf}</div>}
                                         </div>
-                                      ) : (
-                                        <span className="text-slate-400">—</span>
-                                      )}
-                                    </td>
-                                    <td className="py-3.5 px-4">
-                                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                                        roleMeta?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'
-                                      }`}>
-                                        {roleMeta?.shortLabel || roleMeta?.label || member.role}
-                                      </span>
-                                    </td>
-                                    <td className="py-3.5 px-4 text-slate-700 font-semibold">
-                                      {showMetrics && (Number(member.monthlyGoal) > 0 || Number(member.commissionPct) > 0) ? (
-                                        <span>
-                                          {(Number(member.monthlyGoal) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} / {Number(member.commissionPct) || 0}%
+                                      </td>
+                                      <td className="py-3.5 px-4 text-slate-600">
+                                        {hasLogin ? (
+                                          <div className="space-y-0.5">
+                                            {member.email.trim() && <div className="font-medium text-slate-800">{member.email}</div>}
+                                            {member.cpf.trim() && <div className="font-mono text-[11px] text-slate-500">{member.cpf}</div>}
+                                          </div>
+                                        ) : (
+                                          <span className="text-slate-400">—</span>
+                                        )}
+                                      </td>
+                                      <td className="py-3.5 px-4">
+                                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                          roleMeta?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'
+                                        }`}>
+                                          {roleMeta?.shortLabel || roleMeta?.label || member.role}
                                         </span>
-                                      ) : (
-                                        <span className="text-slate-400">—</span>
-                                      )}
-                                    </td>
-                                    <td className="py-3.5 px-4 text-right">
-                                      <div className="inline-flex items-center justify-end gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setEditingMemberDraft({
-                                              ...member,
-                                              profile: { ...member.profile },
-                                            });
-                                            setEditingMemberIndex(index);
-                                            setMemberFormError(null);
-                                            setModalError(null);
-                                          }}
-                                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                        >
-                                          <Edit className="w-3.5 h-3.5" />
-                                          <span>Editar</span>
-                                        </button>
-                                        {index > 0 && (
+                                      </td>
+                                      <td className="py-3.5 px-4 text-slate-700 font-semibold">
+                                        {showMetrics && (Number(member.monthlyGoal) > 0 || Number(member.commissionPct) > 0) ? (
+                                          <span>
+                                            {(Number(member.monthlyGoal) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} / {Number(member.commissionPct) || 0}%
+                                          </span>
+                                        ) : (
+                                          <span className="text-slate-400">—</span>
+                                        )}
+                                      </td>
+                                      <td className="py-3.5 px-4 text-right">
+                                        <div className="inline-flex items-center justify-end gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingMemberDraft({
+                                                ...member,
+                                                profile: { ...member.profile },
+                                              });
+                                              setEditingMemberIndex(index);
+                                              setMemberFormError(null);
+                                              setModalError(null);
+                                            }}
+                                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                          >
+                                            <Edit className="w-3.5 h-3.5" />
+                                            <span>Editar</span>
+                                          </button>
                                           <button
                                             type="button"
                                             onClick={() =>
@@ -1597,15 +1556,15 @@ export const StoresManager: React.FC = () => {
                                           >
                                             <Trash2 className="w-3.5 h-3.5" />
                                           </button>
-                                        )}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div className="space-y-4">
@@ -1624,11 +1583,7 @@ export const StoresManager: React.FC = () => {
                               Voltar para lista de acessos
                             </button>
                             <h4 className="text-sm sm:text-base font-black text-slate-900">
-                              {editingMemberIndex === 0
-                                ? 'Editar Responsável Principal'
-                                : editingMemberIndex !== null
-                                  ? 'Editar Colaborador'
-                                  : 'Novo Colaborador'}
+                              {editingMemberIndex !== null ? 'Editar Colaborador' : 'Novo Colaborador'}
                             </h4>
                           </div>
                         </div>
@@ -1637,7 +1592,7 @@ export const StoresManager: React.FC = () => {
                           index={editingMemberIndex ?? teamMembers.length}
                           member={editingMemberDraft}
                           availableUsers={availableUsers}
-                          isPrimaryOwner={editingMemberIndex === 0}
+                          isPrimaryOwner={false}
                           onChange={setEditingMemberDraft}
                         />
 

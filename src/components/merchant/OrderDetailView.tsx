@@ -1209,10 +1209,10 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
       {activeTab === 'geral' && (
         <div className="space-y-6">
           {/* CARD HERO: PRÓXIMA AÇÃO OPERACIONAL */}
-          <div className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white rounded-2xl p-5 sm:p-6 shadow-sm border border-blue-800/60">
+          <div className="bg-slate-900 text-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest text-blue-300 block">
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-300 block">
                   Ação Operacional Necessária
                 </span>
                 <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
@@ -1545,15 +1545,15 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
                 </div>
 
                 {contratoFileName && !isContractSigned && (
-                  <form onSubmit={handleConfirmPhysicalContract} className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 space-y-3">
-                    <div className="flex items-center gap-2 text-indigo-900 text-xs font-bold">
-                      <Check className="w-4 h-4 text-indigo-600" />
+                  <form onSubmit={handleConfirmPhysicalContract} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="flex items-center gap-2 text-slate-900 text-xs font-bold">
+                      <Check className="w-4 h-4 text-emerald-600" />
                       <span>Arquivo Anexado: <strong>{contratoFileName}</strong></span>
                     </div>
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <ShieldCheck className="w-4 h-4" />
                       <span>Confirmar Formalização Física & Liberar Medição Fina →</span>
@@ -2131,7 +2131,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
                   <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white hover:bg-slate-50/60 transition-colors">
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-purple-600 shrink-0" />
+                        <FileText className="w-4 h-4 text-slate-700 shrink-0" />
                         <span className="text-xs font-extrabold text-slate-800">
                           3. Projeto Executivo / 3D
                         </span>

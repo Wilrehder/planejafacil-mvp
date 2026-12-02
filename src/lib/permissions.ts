@@ -29,7 +29,7 @@ export const STORE_ROLE_META: Record<StoreUserRole, RoleMeta> = {
     shortLabel: 'Dono / Diretor',
     group: 'Diretoria & Comercial',
     description: 'Acesso total: CRM, ERP, Financeiro/DRE, Equipe/RH, Configurações e B2B.',
-    badgeClass: 'bg-purple-100 text-purple-900 border-purple-200',
+    badgeClass: 'bg-slate-900 text-white border-slate-900',
     defaultTab: 'dashboard',
   },
   store_manager: {
@@ -38,7 +38,7 @@ export const STORE_ROLE_META: Record<StoreUserRole, RoleMeta> = {
     shortLabel: 'Gerente',
     group: 'Diretoria & Comercial',
     description: 'CRM completo, Fila da Vez, ERP e Metas da equipe (sem RH, Taxas ou DRE).',
-    badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-200',
+    badgeClass: 'bg-slate-200 text-slate-900 border-slate-300',
     defaultTab: 'dashboard',
   },
   store_operator: {
@@ -47,7 +47,7 @@ export const STORE_ROLE_META: Record<StoreUserRole, RoleMeta> = {
     shortLabel: 'Vendedor',
     group: 'Diretoria & Comercial',
     description: 'CRM (seus leads), ERP (seus pedidos), Agenda, Catálogo e suas Metas/Comissões.',
-    badgeClass: 'bg-blue-100 text-blue-900 border-blue-200',
+    badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-200',
     defaultTab: 'dashboard',
   },
   store_after_sales: {
@@ -56,7 +56,7 @@ export const STORE_ROLE_META: Record<StoreUserRole, RoleMeta> = {
     shortLabel: 'Pós-Venda / SAC',
     group: 'Admin & Operacional',
     description: 'ERP completo, Agenda de Entregas/Montagens e Assistência Técnica (SAC).',
-    badgeClass: 'bg-orange-100 text-orange-900 border-orange-200',
+    badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
     defaultTab: 'erp',
   },
   store_hr: {
@@ -65,7 +65,7 @@ export const STORE_ROLE_META: Record<StoreUserRole, RoleMeta> = {
     shortLabel: 'Gerente de RH',
     group: 'Admin & Operacional',
     description: 'Cadastro completo de funcionários (até 10 ativos), histórico e relatório de comissões.',
-    badgeClass: 'bg-teal-100 text-teal-900 border-teal-200',
+    badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
     defaultTab: 'equipe',
   },
   store_projects: {
@@ -74,7 +74,7 @@ export const STORE_ROLE_META: Record<StoreUserRole, RoleMeta> = {
     shortLabel: 'Projetos / Liberador',
     group: 'Admin & Operacional',
     description: 'ERP para consulta de pedidos e upload do PDF do Projeto Executivo.',
-    badgeClass: 'bg-cyan-100 text-cyan-900 border-cyan-200',
+    badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
     defaultTab: 'erp',
   },
   store_assembler: {
@@ -83,7 +83,7 @@ export const STORE_ROLE_META: Record<StoreUserRole, RoleMeta> = {
     shortLabel: 'Montador',
     group: 'Admin & Operacional',
     description: 'Visão mobile com montagens/assistências atribuídas e download de PDFs do projeto.',
-    badgeClass: 'bg-amber-100 text-amber-900 border-amber-200',
+    badgeClass: 'bg-stone-100 text-stone-800 border-stone-300',
     defaultTab: 'erp',
   },
 };

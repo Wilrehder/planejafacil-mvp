@@ -631,7 +631,7 @@ Assim que realizar o pagamento, por gentileza nos envie o comprovante por aqui p
                         <div className="flex items-center gap-2">
                           <span className="font-extrabold text-sm text-slate-900">{store.storeName}</span>
                           <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                            store.planTier === 'pro' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-700'
+                            store.planTier === 'pro' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
                           }`}>
                             {store.planTier.toUpperCase()}
                           </span>
@@ -818,7 +818,7 @@ Assim que realizar o pagamento, por gentileza nos envie o comprovante por aqui p
                         </h3>
                         <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
                           store.planTier === 'pro'
-                            ? 'bg-purple-100 text-purple-800'
+                            ? 'bg-slate-900 text-white'
                             : 'bg-slate-100 text-slate-700'
                         }`}>
                           {store.planTier.toUpperCase()}

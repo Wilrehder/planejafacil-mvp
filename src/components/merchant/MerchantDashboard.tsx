@@ -397,7 +397,7 @@ export const MerchantDashboard: React.FC = () => {
   const ACTIVE_PIPELINE_STAGES: { id: LeadStatus; label: string; color: string; badgeColor: string }[] = [
     { id: 'novo', label: 'Novos Leads', color: 'border-blue-500 bg-blue-50/60', badgeColor: 'bg-blue-100 text-blue-800' },
     { id: 'em_atendimento', label: 'Em Atendimento', color: 'border-amber-500 bg-amber-50/60', badgeColor: 'bg-amber-100 text-amber-800' },
-    { id: 'orcado', label: 'Orçados', color: 'border-purple-500 bg-purple-50/60', badgeColor: 'bg-purple-100 text-purple-800' },
+    { id: 'orcado', label: 'Orçados', color: 'border-slate-500 bg-slate-100/70', badgeColor: 'bg-slate-200 text-slate-800' },
   ];
 
   const RESULTS_STAGES: { id: LeadStatus; label: string; color: string; badgeColor: string }[] = [
@@ -908,7 +908,7 @@ export const MerchantDashboard: React.FC = () => {
                               </div>
                               <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded shrink-0 ${
                                 lead.source && lead.source !== 'plataforma'
-                                  ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                                  ? 'bg-slate-100 text-slate-800 border border-slate-300'
                                   : 'bg-slate-100 text-slate-600 border border-slate-200'
                               }`}>
                                 {lead.source || 'Plataforma'}
