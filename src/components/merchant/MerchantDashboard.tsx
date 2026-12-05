@@ -150,11 +150,13 @@ export const MerchantDashboard: React.FC = () => {
     }
   }, [currentUser?.role, merchantTab, isStoreAssembler]);
 
+  const isContractSignedAndCurrent = !!currentStore?.contractSignedAt && !currentStore?.contractReissueRequired;
+
   useEffect(() => {
-    if (isStoreOwner && currentStore && currentStore.id && !currentStore.contractSignedAt) {
+    if (isStoreOwner && currentStore && currentStore.id && !isContractSignedAndCurrent) {
       setIsSignContractModalOpen(true);
     }
-  }, [currentStore?.contractSignedAt, isStoreOwner, currentStore?.id]);
+  }, [isContractSignedAndCurrent, isStoreOwner, currentStore?.id]);
 
   const [realDbLeads, setRealDbLeads] = useState<Lead[]>([]);
   const [loadingRealLeads, setLoadingRealLeads] = useState<boolean>(false);
@@ -513,7 +515,7 @@ export const MerchantDashboard: React.FC = () => {
         onOpenB2BContract={() => setIsViewContractModalOpen(true)}
         userRole={currentUser?.role}
         storeName={currentStore.name}
-        contractSigned={!!currentStore.contractSignedAt}
+        contractSigned={isContractSignedAndCurrent}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
@@ -1129,7 +1131,7 @@ export const MerchantDashboard: React.FC = () => {
           isOpen={isViewContractModalOpen}
           onClose={() => setIsViewContractModalOpen(false)}
           store={currentStore}
-          canSign={!currentStore.contractSignedAt}
+          canSign={!isContractSignedAndCurrent}
           onSignNow={() => {
             setIsViewContractModalOpen(false);
             setIsSignContractModalOpen(true);
@@ -1142,6 +1144,7 @@ export const MerchantDashboard: React.FC = () => {
         <SignContractModal
           isOpen={isSignContractModalOpen}
           store={currentStore}
+          onLogout={logout}
           onSignedSuccess={async () => {
             setIsSignContractModalOpen(false);
             await refreshStores();

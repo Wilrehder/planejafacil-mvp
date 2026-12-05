@@ -17,16 +17,18 @@ import {
   Users,
   ShieldAlert,
   HelpCircle,
-  AlertCircle
+  AlertCircle,
+  FileText
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import { fetchSaaSPlansConfig, saveSaaSPlansConfig } from '../../lib/financialService';
 import { PlanModulesConfig } from '../../types';
+import { B2BContractTemplateEditor } from './B2BContractTemplateEditor';
 
 export const SettingsView: React.FC = () => {
   const { baseSquareMeterPrice, cityM2Prices, setBaseSquareMeterPrice } = useApp();
-  const [activeTab, setActiveTab] = useState<'precificacao' | 'planos' | 'perfil' | 'usuarios' | 'logo' | 'integracoes'>('precificacao');
+  const [activeTab, setActiveTab] = useState<'precificacao' | 'planos' | 'contrato_b2b' | 'perfil' | 'usuarios' | 'logo' | 'integracoes'>('precificacao');
   const [tempPrice, setTempPrice] = useState<number>(baseSquareMeterPrice);
   const [tempCityPrices, setTempCityPrices] = useState<Record<string, number>>(cityM2Prices || {});
   const [newCityName, setNewCityName] = useState('');
@@ -208,6 +210,7 @@ export const SettingsView: React.FC = () => {
         {[
           { id: 'precificacao', label: 'Precificação do m²', icon: DollarSign },
           { id: 'planos', label: 'Planos SaaS & Acessos', icon: Award },
+          { id: 'contrato_b2b', label: 'Contrato B2B', icon: FileText },
           { id: 'perfil', label: 'Perfil da Empresa', icon: User },
           { id: 'usuarios', label: 'Usuários & Permissões', icon: ShieldCheck },
           { id: 'logo', label: 'Logotipo Oficial', icon: Palette },
@@ -234,6 +237,9 @@ export const SettingsView: React.FC = () => {
 
       <div className="p-6 sm:p-8 max-w-4xl">
         
+        {/* CONTRATO B2B TAB */}
+        {activeTab === 'contrato_b2b' && <B2BContractTemplateEditor />}
+
         {/* PRECIFICAÇÃO TAB */}
         {activeTab === 'precificacao' && (
           <form onSubmit={handleSavePrice} className="space-y-6 text-left">

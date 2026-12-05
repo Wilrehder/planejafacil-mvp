@@ -1,54 +1,79 @@
-import React, { useState } from 'react';
-import { 
-  FileText, 
-  CheckCircle2, 
-  Award, 
-  ShieldCheck, 
-  AlertCircle, 
-  Loader2, 
-  User, 
-  Building2,
-  Calendar,
-  Lock
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Award,
+  ShieldCheck,
+  AlertCircle,
+  Loader2,
+  Mail,
+  Printer,
+  LogOut,
 } from 'lucide-react';
 import { Store } from '../../types';
-import { generateB2BContractText, signStoreContractRemote } from '../../lib/contractService';
+import {
+  buildStoreContractParams,
+  fetchActiveB2BContractTemplate,
+  generateB2BContractText,
+  resolveStoreContractEmail,
+  signStoreContractRemote,
+} from '../../lib/contractService';
 
 interface SignContractModalProps {
   isOpen: boolean;
   store: Store;
   onSignedSuccess: () => void;
+  onLogout?: () => void;
 }
 
 export const SignContractModal: React.FC<SignContractModalProps> = ({
   isOpen,
   store,
-  onSignedSuccess
+  onSignedSuccess,
+  onLogout,
 }) => {
   const [signerName, setSignerName] = useState(store.responsibleName || '');
-  const [signerCpf, setSignerCpf] = useState(store.cnpj || '');
+  const [signerCpf, setSignerCpf] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [activeTemplateText, setActiveTemplateText] = useState<string | null>(null);
+  const [loadingTemplate, setLoadingTemplate] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSignerName(store.responsibleName || '');
+    setAcceptedTerms(false);
+    setErrorMessage(null);
+
+    // Se a loja ainda não tem texto individual salvo, busca o modelo padrão ativo do SaaS
+    if (!store.contractTermsText) {
+      let active = true;
+      setLoadingTemplate(true);
+      fetchActiveB2BContractTemplate().then((res) => {
+        if (!active) return;
+        if (res.success && res.template?.bodyTemplate) {
+          setActiveTemplateText(res.template.bodyTemplate);
+        }
+        setLoadingTemplate(false);
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [isOpen, store.id, store.contractTermsText, store.responsibleName]);
 
   if (!isOpen) return null;
 
-  const contractText = generateB2BContractText({
-    storeName: store.name,
-    cnpj: store.cnpj,
-    responsibleName: store.responsibleName,
-    email: store.email,
-    phone: store.phone,
-    city: store.city,
-    state: store.state,
-    plan: store.plan,
-    monthlyPrice: Number(store.monthlyRevenue || (store.plan === 'Pro' ? 219.90 : 119.90)),
-    leadPrice: 18.00,
-    billingDueDay: store.billingDueDay || 10,
-    hasRetentionClause: !!store.hasRetentionClause,
-    retentionMonths: store.retentionMonths || 6,
-    extraUserPrice: 39.90
-  });
+  const contractEmail = resolveStoreContractEmail(store);
+  const contractVersion = store.contractVersion || 1;
+
+  // Prioriza o texto emitido/personalizado pelo Dono do SaaS; se vazio, renderiza o modelo padrão ativo do banco
+  const contractText =
+    store.contractTermsText ||
+    generateB2BContractText(
+      buildStoreContractParams(store, { email: contractEmail }),
+      activeTemplateText
+    );
 
   const handleCpfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let v = e.target.value.replace(/\D/g, '');
@@ -101,19 +126,52 @@ export const SignContractModal: React.FC<SignContractModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
       <div className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border-2 border-emerald-500 p-6 sm:p-8 space-y-5 my-6 text-left max-h-[92vh] overflow-y-auto">
-        
-        {/* Header de Primeiro Acesso */}
-        <div className="border-b border-slate-100 pb-4">
-          <div className="flex items-center space-x-2 text-xs font-black text-emerald-700 uppercase tracking-wider mb-1">
-            <Award className="w-4 h-4" />
-            <span>Primeiro Acesso — Formalização do Contrato B2B</span>
+        {/* Header de Primeiro Acesso ou Atualização Contratual */}
+        <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center space-x-2 text-xs font-black text-emerald-700 uppercase tracking-wider mb-1">
+              <Award className="w-4 h-4" />
+              <span>
+                {store.contractReissueRequired
+                  ? `Atualização Contratual B2B — Versão ${contractVersion}`
+                  : `Formalização do Contrato B2B — Versão ${contractVersion}`}
+              </span>
+            </div>
+            <h2 className="text-2xl font-black text-slate-900 tracking-tight">
+              Termo de Adesão & Licenciamento — {store.name}
+            </h2>
+            <p className="text-xs text-slate-500 font-medium mt-1">
+              {store.contractReissueRequired
+                ? 'A administração da plataforma emitiu uma nova versão do contrato B2B para sua loja. Leia atentamente e assine digitalmente abaixo. O documento ficará sempre disponível em "Contrato B2B" no menu.'
+                : 'Para ter acesso à plataforma, leads qualificados e ferramentas de gestão, leia os termos comerciais e assine digitalmente abaixo. Após assinado, o documento ficará sempre acessível no menu "Contrato B2B".'}
+            </p>
+            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-700">
+              <Mail className="w-3.5 h-3.5 text-emerald-600" />
+              <span>E-mail da loja no contrato: {contractEmail || 'Não informado'}</span>
+            </div>
           </div>
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-            Termo de Adesão & Licenciamento — {store.name}
-          </h2>
-          <p className="text-xs text-slate-500 font-medium mt-1">
-            Para ter acesso à plataforma, leads qualificados e ferramentas de gestão, leia os termos comerciais e assine digitalmente abaixo.
-          </p>
+
+          <div className="flex items-center gap-2 shrink-0 print:hidden">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Imprimir / PDF</span>
+            </button>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sair desta conta sem assinar"
+                className="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sair da conta</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Resumo Comercial em Cards */}
@@ -125,7 +183,7 @@ export const SignContractModal: React.FC<SignContractModalProps> = ({
           <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
             <span className="text-[10px] font-bold text-slate-400 uppercase block">Mensalidade</span>
             <span className="font-black text-emerald-700 text-sm">
-              R$ {Number(store.monthlyRevenue || (store.plan === 'Pro' ? 219.90 : 119.90)).toFixed(2).replace('.', ',')}
+              R$ {Number(store.monthlyRevenue || (store.plan === 'Pro' ? 219.9 : 119.9)).toFixed(2).replace('.', ',')}
             </span>
           </div>
           <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
@@ -145,13 +203,20 @@ export const SignContractModal: React.FC<SignContractModalProps> = ({
           <span className="text-xs font-black text-slate-900 uppercase tracking-wider block">
             Íntegra do Instrumento Contratual:
           </span>
-          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 font-mono leading-relaxed max-h-56 overflow-y-auto whitespace-pre-line shadow-inner">
-            {contractText}
-          </div>
+          {loadingTemplate ? (
+            <div className="p-8 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center gap-2 text-xs text-slate-500 font-bold">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Carregando cláusulas oficiais do contrato...</span>
+            </div>
+          ) : (
+            <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 font-mono leading-relaxed max-h-64 overflow-y-auto whitespace-pre-line shadow-inner select-text">
+              {contractText}
+            </div>
+          )}
         </div>
 
         {/* Formulário de Assinatura Eletrônica */}
-        <form onSubmit={handleSubmit} className="p-5 rounded-2xl bg-emerald-50/50 border border-emerald-200 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 rounded-2xl bg-emerald-50/50 border border-emerald-200 space-y-4 print:hidden">
           <div className="flex items-center space-x-2 text-xs font-black text-emerald-950 uppercase tracking-wider">
             <ShieldCheck className="w-4 h-4 text-emerald-700" />
             <span>Assinatura Eletrônica Qualificada (Lei 14.063/2020)</span>
@@ -176,6 +241,7 @@ export const SignContractModal: React.FC<SignContractModalProps> = ({
                 required
                 value={signerCpf}
                 onChange={handleCpfChange}
+                placeholder="000.000.000-00"
                 maxLength={14}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
@@ -205,7 +271,7 @@ export const SignContractModal: React.FC<SignContractModalProps> = ({
           <div className="pt-2">
             <button
               type="submit"
-              disabled={isSubmitting || !acceptedTerms}
+              disabled={isSubmitting || loadingTemplate || !acceptedTerms}
               className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm uppercase tracking-wider transition-all shadow-md hover:shadow-lg flex items-center justify-center space-x-2 cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? (
@@ -222,9 +288,7 @@ export const SignContractModal: React.FC<SignContractModalProps> = ({
             </button>
           </div>
         </form>
-
       </div>
     </div>
   );
 };
-

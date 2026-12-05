@@ -345,6 +345,33 @@ export interface Store {
   contractSignedByCpf?: string | null;
   contractSignatureIp?: string | null;
   contractTermsText?: string | null;
+  contractEmail?: string | null;
+  contractVersion?: number;
+  contractReissueRequired?: boolean;
+}
+
+export interface B2BContractTemplate {
+  id: string;
+  version: number;
+  title: string;
+  bodyTemplate: string;
+  updatedAt?: string;
+  createdAt?: string;
+}
+
+export interface StoreB2BContractRecord {
+  id: string;
+  tenantId: string;
+  version: number;
+  status: 'pendente' | 'assinado' | 'substituido';
+  storeEmail: string;
+  contractText: string;
+  notes?: string | null;
+  issuedAt: string;
+  signedAt?: string | null;
+  signedByName?: string | null;
+  signedByCpf?: string | null;
+  signatureIp?: string | null;
 }
 
 export interface PartnerStoreApplication {

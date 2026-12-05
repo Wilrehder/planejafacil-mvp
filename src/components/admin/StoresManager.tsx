@@ -1725,7 +1725,7 @@ export const StoresManager: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL DE VISUALIZAÇÃO DO CONTRATO B2B E ASSINATURA */}
+      {/* MODAL DE VISUALIZAÇÃO E EDIÇÃO DO CONTRATO B2B E ASSINATURA */}
       {selectedStoreForContract && (
         <StoreContractModal
           isOpen={isContractModalOpen}
@@ -1733,7 +1733,9 @@ export const StoresManager: React.FC = () => {
             setIsContractModalOpen(false);
             setSelectedStoreForContract(null);
           }}
-          store={selectedStoreForContract}
+          store={stores.find((s) => s.id === selectedStoreForContract.id) || selectedStoreForContract}
+          isAdminMode={true}
+          onContractUpdated={refreshStores}
         />
       )}
 
