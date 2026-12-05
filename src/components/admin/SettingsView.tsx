@@ -791,7 +791,7 @@ export const SettingsView: React.FC = () => {
                         </span>
                       </div>
                       <div className="text-xs text-slate-300 font-mono mt-0.5">
-                        App ID: 1113302228332124 • Planeja Fácil
+                        App ID: 1698100808353020 • PlanejaFácil CRM
                       </div>
                     </div>
                   </div>

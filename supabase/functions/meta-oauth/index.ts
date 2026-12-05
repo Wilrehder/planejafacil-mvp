@@ -153,7 +153,7 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const metaAppId = Deno.env.get("META_APP_ID") || "1113302228332124";
+    const metaAppId = Deno.env.get("META_APP_ID") || "1698100808353020";
     const metaAppSecret = Deno.env.get("META_APP_SECRET") || "";
 
     const authHeader = req.headers.get("Authorization") || "";

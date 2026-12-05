@@ -33,7 +33,7 @@ export interface MetaAvailablePage {
 
 // Credenciais públicas de OAuth (APP_SECRET fica exclusivamente nos Secrets do servidor Supabase)
 export const META_CONFIG = {
-  APP_ID: '1113302228332124',
+  APP_ID: '1698100808353020',
   GRAPH_VERSION: 'v21.0',
   WEBHOOK_URL: 'https://inqgxjdvuizsdtolrwfb.supabase.co/functions/v1/meta-webhook',
   WEBHOOK_VERIFY_TOKEN: 'planejafacil_meta_webhook_2026',
