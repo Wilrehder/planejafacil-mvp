@@ -63,9 +63,10 @@ export async function getCurrentUserContext(): Promise<AuthenticatedUserContext 
     .eq('id', user.id)
     .single();
 
-  let tenantId = profile?.tenant_id || user.app_metadata?.store_id || null;
+  // Prioriza tenant_id oficial do banco (evita usar store_id órfão de app_metadata após exclusão de loja)
+  let tenantId: string | null = profile?.tenant_id || null;
 
-  // Fallback 1: Verificar se o usuário é membro vinculado via store_members
+  // Fallback 1: Verificar se o usuário é membro ativo vinculado via store_members
   if (!tenantId) {
     const { data: member } = await supabase
       .from('store_members')
@@ -95,21 +96,12 @@ export async function getCurrentUserContext(): Promise<AuthenticatedUserContext 
     }
   }
 
-  // Fallback 3: Se for lojista e ainda não tem tenant_id, vincula à primeira loja ativa
-  const resolvedRole = (profile?.role || user.app_metadata?.role || 'store_operator') as any;
-  if (!tenantId && ['store_owner', 'store_manager', 'store_operator', 'store_after_sales', 'store_hr', 'store_projects', 'store_assembler'].includes(resolvedRole)) {
-    const { data: firstStore } = await supabase
-      .from('tenants')
-      .select('id')
-      .eq('status', 'ativa')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (firstStore?.id) {
-      tenantId = firstStore.id;
-    }
+  // Fallback 3 seguro: app_metadata.store_id apenas se o registro não existir em public.users
+  if (!tenantId && !profile && user.app_metadata?.store_id) {
+    tenantId = user.app_metadata.store_id;
   }
+
+  const resolvedRole = (profile?.role || user.app_metadata?.role || 'store_operator') as any;
 
   const storeId = tenantId ? (TENANT_UUID_TO_STORE_ID[tenantId] || tenantId) : '';
 
@@ -156,10 +148,43 @@ export async function resolveLoginIdentifier(identifier: string): Promise<string
 }
 
 /**
- * Autentica usuário com e-mail OU CPF e senha no Supabase Auth
+ * Remove resquícios de tokens de autenticação do Supabase no navegador
+ * para impedir que sessões antigas reapareçam ao trocar de conta no mesmo PC.
+ */
+function clearBrowserAuthStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const clearStore = (storage: Storage) => {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key && (key.startsWith('sb-') || key.includes('supabase.auth'))) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => storage.removeItem(k));
+    };
+    clearStore(window.localStorage);
+    clearStore(window.sessionStorage);
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+}
+
+/**
+ * Autentica usuário com e-mail OU CPF e senha no Supabase Auth.
+ * Garante limpeza prévia de qualquer sessão anterior no mesmo navegador.
  */
 export async function signInUser(identifier: string, password: string) {
   const resolvedEmail = await resolveLoginIdentifier(identifier);
+
+  // Encerra qualquer sessão anterior localmente antes de autenticar a nova conta
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch {
+    // ignore
+  }
+  clearBrowserAuthStorage();
 
   const { data, error } = await supabase.auth.signInWithPassword({
     email: resolvedEmail,
@@ -172,7 +197,7 @@ export async function signInUser(identifier: string, password: string) {
 
   const context = await getCurrentUserContext();
   if (context && !context.isActive) {
-    await supabase.auth.signOut();
+    await signOutUser();
     throw new Error('Sua conta está desativada. Entre em contato com o administrador do sistema.');
   }
 
@@ -180,10 +205,16 @@ export async function signInUser(identifier: string, password: string) {
 }
 
 /**
- * Encerra a sessão ativa do usuário
+ * Encerra a sessão ativa do usuário e limpa tokens locais do navegador
  */
 export async function signOutUser(): Promise<void> {
-  await supabase.auth.signOut();
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch {
+    // ignore
+  } finally {
+    clearBrowserAuthStorage();
+  }
 }
 
 /**

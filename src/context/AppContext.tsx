@@ -250,6 +250,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (event === 'SIGNED_OUT' || !session) {
         if (isMounted) {
           setCurrentUser(null);
+          setLeads([]);
+          setStoreApplications([]);
+          setSelectedLeadForDetail(null);
+          setSelectedOrderForFolder(null);
           setRole('consumer');
           setConsumerTab('landing');
         }
@@ -299,6 +303,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = async () => {
     await signOutUser();
     setCurrentUser(null);
+    setLeads([]);
+    setStoreApplications([]);
+    setSelectedLeadForDetail(null);
+    setSelectedOrderForFolder(null);
     setRole('consumer');
     setConsumerTab('landing');
   };

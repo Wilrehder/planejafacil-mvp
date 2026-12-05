@@ -66,7 +66,7 @@ export const MerchantDashboard: React.FC = () => {
     setRole,
   } = useApp();
   const [selectedStoreId, setSelectedStoreId] = useState<string>(
-    currentUser?.tenantId || currentUser?.storeId || stores[0]?.id || ''
+    currentUser?.tenantId || currentUser?.storeId || ''
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [activeStatusTab, setActiveStatusTab] = useState<string>('todos');
@@ -97,14 +97,14 @@ export const MerchantDashboard: React.FC = () => {
     estimatedMax: 22000,
   });
 
-  // Sincronizar tenant da loja logada
+  // Sincronizar tenant da loja logada (nunca fazer fallback para loja de outro cliente)
   useEffect(() => {
     if (currentUser?.tenantId && selectedStoreId !== currentUser.tenantId) {
       setSelectedStoreId(currentUser.tenantId);
-    } else if (!selectedStoreId && stores.length > 0) {
-      setSelectedStoreId(stores[0].id);
+    } else if (!currentUser?.tenantId && currentUser?.role !== 'platform_admin') {
+      setSelectedStoreId('');
     }
-  }, [currentUser?.tenantId, stores]);
+  }, [currentUser?.tenantId, currentUser?.role]);
 
   // Loja parceira autenticada (garante isolamento do lojista com base na sua conta)
   const fallbackStore = {
@@ -130,10 +130,10 @@ export const MerchantDashboard: React.FC = () => {
   const isMultiStoreOwner = ownedStores.length > 1;
 
   const currentStore = 
-    stores.find((s) => s.id === selectedStoreId) ||
+    ownedStores.find((s) => s.id === selectedStoreId) ||
     stores.find((s) => (currentUser?.tenantId && s.id === currentUser.tenantId) || (currentUser?.storeId && s.id === currentUser.storeId)) ||
     ownedStores[0] ||
-    stores[0] || 
+    (currentUser?.role === 'platform_admin' ? stores[0] : undefined) ||
     fallbackStore;
 
   // Plano real oficial da loja (sem sobreposição manual)

@@ -87,13 +87,15 @@ const MainContent: React.FC = () => {
           </main>
         )}
 
-        {role === 'merchant' && <MerchantDashboard />}
+        {role === 'merchant' && (
+          <MerchantDashboard key={currentUser?.userId || 'merchant-anon'} />
+        )}
 
         {role === 'admin' && (
-          <>
+          <React.Fragment key={currentUser?.userId || 'admin-anon'}>
             <AdminDashboard />
             <LeadDetailDrawer />
-          </>
+          </React.Fragment>
         )}
       </div>
 
