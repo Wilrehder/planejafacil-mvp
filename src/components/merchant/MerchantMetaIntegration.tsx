@@ -1,42 +1,53 @@
-import React, { useState, useEffect } from 'react';
-import { formatPhone } from '../../lib/formatters';
-import { 
-  Share2, 
-  CheckCircle2, 
-  AlertCircle, 
-  RefreshCw, 
-  MessageCircle, 
-  Zap, 
-  ShieldCheck, 
-  ExternalLink, 
-  Sliders, 
-  Sparkles, 
-  X, 
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  AlertCircle,
+  MessageCircle,
+  Zap,
+  ShieldCheck,
+  ExternalLink,
+  Sliders,
   Send,
   Loader2,
-  Lock,
-  ArrowRight
+  RefreshCw,
+  Check,
+  Unlink,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { 
-  StoreMetaIntegration, 
-  getStoreMetaIntegration, 
-  saveStoreMetaIntegration, 
+import {
+  META_CONFIG,
+  MetaAvailablePage,
+  StoreMetaIntegration,
+  buildMetaOAuthUrl,
+  disconnectMetaIntegration,
+  exchangeMetaOAuthCode,
+  getMetaOAuthRedirectUri,
+  getStoreMetaIntegration,
+  parseMetaOAuthCallbackFromUrl,
+  saveStoreMetaIntegration,
+  selectMetaPage,
   simulateMetaLeadCapture,
-  META_CONFIG 
 } from '../../lib/metaService';
 
 const InstagramIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect width="20" height="20" x="2" y="2" rx="5" ry="5"/>
-    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
-    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
   </svg>
 );
 
 const FacebookIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
-    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>
+    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
   </svg>
 );
 
@@ -50,24 +61,21 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
   const { refreshLeads } = useApp();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [processingOAuth, setProcessingOAuth] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [integration, setIntegration] = useState<StoreMetaIntegration | null>(null);
-  const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
+  const [availablePages, setAvailablePages] = useState<MetaAvailablePage[]>([]);
+  const [selectingPageId, setSelectingPageId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Mock de dados da loja ao conectar
-  const [connectionForm, setConnectionForm] = useState({
-    pageName: `${storeName} — Oficial`,
-    pageId: `fb-page-${Date.now().toString().slice(-6)}`,
-    instaUser: `@${storeName.toLowerCase().replace(/\s+/g, '_')}`,
-    instaId: `ig-act-${Date.now().toString().slice(-6)}`,
-    whatsappNumber: '(11) 98988-3025',
-  });
-
-  // Simulador de evento Meta
-  const [simChannel, setSimChannel] = useState<'instagram_comment' | 'instagram_direct' | 'facebook_comment' | 'whatsapp'>('instagram_comment');
+  // Teste rápido de captura no CRM
+  const [simChannel, setSimChannel] = useState<
+    'instagram_comment' | 'instagram_direct' | 'facebook_comment' | 'facebook_message'
+  >('instagram_comment');
   const [simAuthor, setSimAuthor] = useState('Juliana Ferreira');
-  const [simMessage, setSimMessage] = useState('Olá! Amei essa cozinha planejada em MDF cinza sagrado. Qual o valor aproximado para 4 metros lineares?');
+  const [simMessage, setSimMessage] = useState(
+    'Olá! Vi o projeto de cozinha planejada no Instagram. Qual o valor aproximado para 4 metros?'
+  );
 
   const isPro = storePlan?.toLowerCase() === 'pro';
 
@@ -87,6 +95,96 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
     loadIntegration();
   }, [storeId]);
 
+  // Processar retorno real do Facebook OAuth (?code=...&state=...)
+  useEffect(() => {
+    const callback = parseMetaOAuthCallbackFromUrl();
+    if (!callback) return;
+
+    // Limpa os parâmetros OAuth da URL imediatamente para não reprocessar no F5
+    const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+    window.history.replaceState({}, document.title, cleanUrl);
+
+    if (callback.error) {
+      setFeedback({
+        type: 'error',
+        text: `Conexão cancelada ou recusada pela Meta: ${callback.error}`,
+      });
+      return;
+    }
+
+    if (!callback.code) return;
+
+    const runExchange = async () => {
+      setProcessingOAuth(true);
+      setFeedback(null);
+      const res = await exchangeMetaOAuthCode(
+        storeId,
+        callback.code,
+        getMetaOAuthRedirectUri()
+      );
+      setProcessingOAuth(false);
+
+      if (!res.success) {
+        setFeedback({
+          type: 'error',
+          text: res.error || 'Falha ao conectar conta Meta. Tente novamente.',
+        });
+        return;
+      }
+
+      if (res.autoConnected && res.connectedPage) {
+        await loadIntegration();
+        setAvailablePages([]);
+        setFeedback({
+          type: 'success',
+          text: `Página "${res.connectedPage.fbPageName}"${
+            res.connectedPage.instagramUsername ? ` e ${res.connectedPage.instagramUsername}` : ''
+          } conectadas com sucesso! ${
+            res.connectedPage.webhookSubscribed
+              ? 'Webhook ativo para captura automática de leads.'
+              : res.connectedPage.webhookWarning || ''
+          }`,
+        });
+      } else if (Array.isArray(res.pages) && res.pages.length > 0) {
+        setAvailablePages(res.pages);
+        setFeedback({
+          type: 'success',
+          text: 'Autenticação Meta concluída! Selecione abaixo a Página do Facebook / Instagram desta loja.',
+        });
+      }
+    };
+
+    runExchange();
+  }, [storeId]);
+
+  const handleStartOAuth = () => {
+    const oauthUrl = buildMetaOAuthUrl(storeId);
+    window.location.href = oauthUrl;
+  };
+
+  const handleSelectPage = async (pageId: string) => {
+    setSelectingPageId(pageId);
+    setFeedback(null);
+    const res = await selectMetaPage(storeId, pageId);
+    setSelectingPageId(null);
+
+    if (res.success && res.connectedPage) {
+      setAvailablePages([]);
+      await loadIntegration();
+      setFeedback({
+        type: 'success',
+        text: `Página "${res.connectedPage.fbPageName}"${
+          res.connectedPage.instagramUsername ? ` e ${res.connectedPage.instagramUsername}` : ''
+        } conectadas e monitorando novos leads!`,
+      });
+    } else {
+      setFeedback({
+        type: 'error',
+        text: res.error || 'Não foi possível vincular a página selecionada.',
+      });
+    }
+  };
+
   const handleToggleChannel = async (key: keyof StoreMetaIntegration) => {
     if (!integration) return;
     const updated = {
@@ -97,56 +195,23 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
     await saveStoreMetaIntegration(updated);
   };
 
-  const handleConnectAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!integration) return;
-    setSaving(true);
-    setFeedback(null);
-
-    const updated: StoreMetaIntegration = {
-      ...integration,
-      isConnected: true,
-      fbPageId: connectionForm.pageId,
-      fbPageName: connectionForm.pageName,
-      instagramAccountId: connectionForm.instaId,
-      instagramUsername: connectionForm.instaUser,
-      whatsappPhoneNumber: connectionForm.whatsappNumber,
-      lastSyncAt: new Date().toISOString(),
-    };
-
-    try {
-      const res = await saveStoreMetaIntegration(updated);
-      if (res.success) {
-        setIntegration(updated);
-        setIsConnectModalOpen(false);
-        setFeedback({
-          type: 'success',
-          text: `Contas Meta de "${connectionForm.pageName}" e ${connectionForm.instaUser} conectadas com sucesso!`
-        });
-      } else {
-        setFeedback({ type: 'error', text: res.error || 'Falha ao salvar conexão.' });
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleDisconnect = async () => {
-    if (!window.confirm('Tem certeza que deseja desconectar a integração com a Meta? Os novos comentários e directs não serão convertidos em leads automaticamente.')) {
+    if (
+      !window.confirm(
+        'Tem certeza que deseja desconectar o Facebook e Instagram desta loja? Novos comentários e directs deixarão de entrar automaticamente no CRM.'
+      )
+    ) {
       return;
     }
-    if (!integration) return;
     setSaving(true);
-    try {
-      const updated: StoreMetaIntegration = {
-        ...integration,
-        isConnected: false,
-      };
-      await saveStoreMetaIntegration(updated);
-      setIntegration(updated);
+    setFeedback(null);
+    const res = await disconnectMetaIntegration(storeId);
+    setSaving(false);
+    if (res.success) {
+      await loadIntegration();
       setFeedback({ type: 'success', text: 'Integração Meta desconectada com sucesso.' });
-    } finally {
-      setSaving(false);
+    } else {
+      setFeedback({ type: 'error', text: res.error || 'Falha ao desconectar.' });
     }
   };
 
@@ -161,7 +226,7 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
         channel: simChannel,
         authorName: simAuthor,
         messageContent: simMessage,
-        postReference: simChannel.includes('comment') ? 'Post: Cozinha Provence 2026' : undefined,
+        postReference: simChannel.includes('comment') ? 'Post: Cozinha Planejada' : undefined,
       });
 
       if (res.success) {
@@ -169,10 +234,10 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
         await loadIntegration();
         setFeedback({
           type: 'success',
-          text: `Lead de "${simAuthor}" capturado com sucesso! Vá na aba CRM para visualizá-lo na coluna "Novos".`
+          text: `Lead teste de "${simAuthor}" criado com sucesso! Acesse a aba CRM Comercial para vê-lo na etapa "Novo".`,
         });
       } else {
-        setFeedback({ type: 'error', text: res.error || 'Falha ao processar simulação.' });
+        setFeedback({ type: 'error', text: res.error || 'Falha ao testar captura de lead.' });
       }
     } finally {
       setSimulating(false);
@@ -181,420 +246,354 @@ export const MerchantMetaIntegration: React.FC<Props> = ({ storeId, storeName, s
 
   if (!isPro) {
     return (
-      <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 text-center max-w-2xl mx-auto space-y-4 shadow-sm animate-in fade-in duration-300">
-        <div className="w-16 h-16 rounded-3xl bg-slate-900 text-white flex items-center justify-center mx-auto shadow-md">
-          <InstagramIcon className="w-8 h-8" />
+      <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-12 text-center max-w-2xl mx-auto space-y-4 shadow-sm">
+        <div className="w-14 h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto">
+          <InstagramIcon className="w-7 h-7" />
         </div>
         <div className="space-y-1">
           <span className="px-3 py-1 bg-amber-100 text-amber-800 text-[11px] font-extrabold uppercase rounded-full">
             Recurso Exclusivo Plano Pro
           </span>
-          <h3 className="text-2xl font-black text-slate-900 mt-2">
-            Central Meta Omni-Channel (Instagram, Facebook & WhatsApp)
+          <h3 className="text-xl font-black text-slate-900 mt-2">
+            Integração Oficial Meta (Instagram & Facebook)
           </h3>
           <p className="text-slate-500 text-xs sm:text-sm">
-            Converta automaticamente comentários em posts, directs do Instagram e mensagens do Facebook em leads qualificados no seu CRM.
+            Converta automaticamente comentários em posts, directs do Instagram e mensagens do Facebook em leads qualificados direto no seu CRM.
           </p>
         </div>
-        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 font-medium">
-          O seu plano atual é <strong>Básico</strong>. Faça upgrade para o <strong>Plano Pro</strong> para habilitar integrações ilimitadas com redes sociais e leads externos sem custo por lead.
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 font-medium">
+          Seu plano atual é <strong>Básico</strong>. Solicite upgrade para o <strong>Plano Pro</strong> para ativar a captação automática pelas redes sociais sem custo adicional por lead.
         </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300 text-left">
-      
-      {/* Banner Principal com Meta Branding */}
-      <div className="bg-gradient-to-r from-slate-900 via-[#1B2B48] to-[#0A192F] p-6 sm:p-8 rounded-3xl text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-6 border border-slate-800 relative overflow-hidden">
-        
-        {/* Detalhe decorativo discreto */}
-        <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-slate-700 rounded-full blur-3xl opacity-20 pointer-events-none" />
-
-        <div className="space-y-2 relative z-10 max-w-xl">
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-100 text-[10px] font-black uppercase tracking-wider">
-              Meta Graph API & Webhooks
+    <div className="space-y-5 text-left max-w-6xl">
+      {/* Banner Principal */}
+      <div className="bg-gradient-to-r from-slate-900 via-[#1B2B48] to-[#0A192F] p-6 rounded-2xl text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-5 border border-slate-800">
+        <div className="space-y-2 max-w-2xl">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-slate-100 text-[10px] font-black uppercase tracking-wider">
+              Meta Graph API {META_CONFIG.GRAPH_VERSION}
             </span>
             <span className="text-xs text-emerald-400 font-bold flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> App ID: {META_CONFIG.APP_ID}
+              <ShieldCheck className="w-3.5 h-3.5" /> App Oficial #{META_CONFIG.APP_ID}
             </span>
           </div>
 
-          <h2 className="text-2xl sm:text-3xl font-black tracking-tight flex items-center gap-2.5">
-            <span>Central Meta: Instagram, Facebook & WhatsApp</span>
+          <h2 className="text-xl sm:text-2xl font-black tracking-tight">
+            Conectar Facebook & Instagram ao CRM
           </h2>
 
           <p className="text-xs sm:text-sm text-slate-300">
-            Conecte as redes sociais da <strong>{storeName}</strong>. Qualquer comentário em posts ou direct enviado por clientes se transforma automaticamente em lead no seu CRM.
+            Conecte a página oficial da <strong>{storeName}</strong>. Comentários em posts e mensagens no Direct/Messenger entram automaticamente como leads na fila da sua equipe.
           </p>
         </div>
 
-        <div className="relative z-10 flex flex-col sm:flex-row items-center gap-3 shrink-0">
-          {integration?.isConnected ? (
-            <div className="flex items-center gap-3">
-              <span className="px-3.5 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold text-xs flex items-center gap-2">
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+          {processingOAuth ? (
+            <div className="px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Autenticando com a Meta...</span>
+            </div>
+          ) : integration?.isConnected ? (
+            <>
+              <span className="px-3.5 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold text-xs flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Conectado & Monitorando</span>
+                <span>{integration.webhookSubscribed ? 'Conectado & Webhook Ativo' : 'Conectado'}</span>
               </span>
               <button
+                type="button"
+                onClick={handleStartOAuth}
+                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Reconectar</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleDisconnect}
                 disabled={saving}
-                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white text-xs font-bold transition-colors"
+                className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                Desconectar
+                <Unlink className="w-3.5 h-3.5" />
+                <span>Desconectar</span>
               </button>
-            </div>
+            </>
           ) : (
             <button
-              onClick={() => setIsConnectModalOpen(true)}
-              className="px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider shadow-md flex items-center gap-2 transition-all cursor-pointer"
+              type="button"
+              onClick={handleStartOAuth}
+              className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-md transition-all cursor-pointer"
             >
               <FacebookIcon className="w-4 h-4" />
-              <span>Conectar com a Meta (Facebook / Insta)</span>
+              <span>Conectar com Facebook & Instagram</span>
+              <ExternalLink className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
-
       </div>
 
+      {/* Feedback */}
       {feedback && (
-        <div className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between ${
-          feedback.type === 'success'
-            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-            : 'bg-red-50 text-red-700 border-red-200'
-        }`}>
-          <div className="flex items-center gap-2">
-            {feedback.type === 'success' ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertCircle className="w-4 h-4 text-red-600" />}
-            <span>{feedback.text}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-700">
-            <X className="w-4 h-4" />
-          </button>
+        <div
+          className={`p-4 rounded-xl border text-xs font-bold flex items-center gap-2.5 ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* Grid de Canais Integrados */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        
-        {/* Card Instagram */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-xs">
-              <InstagramIcon className="w-5 h-5" />
-            </div>
-            <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
-              integration?.isConnected ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
-            }`}>
-              {integration?.isConnected ? 'Ativo' : 'Aguardando'}
-            </span>
-          </div>
-
+      {/* Seleção de Página (quando a conta Meta administra mais de 1 página) */}
+      {availablePages.length > 0 && (
+        <div className="bg-white rounded-2xl border-2 border-emerald-400 p-5 space-y-3 shadow-sm">
           <div>
-            <h3 className="font-extrabold text-slate-900 text-base">Instagram Business</h3>
-            <p className="text-xs text-slate-500 font-mono mt-0.5">
-              {integration?.isConnected ? integration.instagramUsername : 'Nenhuma conta vinculada'}
+            <h3 className="text-sm font-black text-slate-900">
+              Selecione a Página do Facebook / Instagram da loja
+            </h3>
+            <p className="text-xs text-slate-500">
+              Encontramos {availablePages.length} páginas na sua conta Meta. Clique em qual deseja vincular à <strong>{storeName}</strong>:
             </p>
           </div>
-
-          <div className="space-y-2.5 pt-2 border-t border-slate-100 text-xs">
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-slate-700 font-semibold">Capturar comentários em Posts/Reels</span>
-              <input
-                type="checkbox"
-                disabled={!integration?.isConnected}
-                checked={integration?.captureInstagramComments ?? true}
-                onChange={() => handleToggleChannel('captureInstagramComments')}
-                className="w-4 h-4 text-slate-900 rounded border-slate-300 focus:ring-slate-800"
-              />
-            </label>
-
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-slate-700 font-semibold">Capturar Direct Messages (DM)</span>
-              <input
-                type="checkbox"
-                disabled={!integration?.isConnected}
-                checked={integration?.captureInstagramDirects ?? true}
-                onChange={() => handleToggleChannel('captureInstagramDirects')}
-                className="w-4 h-4 text-slate-900 rounded border-slate-300 focus:ring-slate-800"
-              />
-            </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {availablePages.map((page) => (
+              <button
+                key={page.id}
+                type="button"
+                disabled={!!selectingPageId}
+                onClick={() => handleSelectPage(page.id)}
+                className="p-4 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40 text-left flex items-center justify-between gap-3 transition-all cursor-pointer disabled:opacity-60"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-slate-900 truncate">{page.name}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {page.instagramUsername
+                      ? `Instagram vinculado: ${page.instagramUsername}`
+                      : 'Sem Instagram Business vinculado a esta página'}
+                  </div>
+                </div>
+                <span className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-black shrink-0 flex items-center gap-1">
+                  {selectingPageId === page.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>Conectar</span>
+                </span>
+              </button>
+            ))}
           </div>
         </div>
+      )}
 
-        {/* Card Facebook */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md">
-              <FacebookIcon className="w-5 h-5" />
-            </div>
-            <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
-              integration?.isConnected ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
-            }`}>
-              {integration?.isConnected ? 'Ativo' : 'Aguardando'}
-            </span>
-          </div>
-
-          <div>
-            <h3 className="font-extrabold text-slate-900 text-base">Página do Facebook</h3>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">
-              {integration?.isConnected ? integration.fbPageName : 'Nenhuma página vinculada'}
-            </p>
-          </div>
-
-          <div className="space-y-2.5 pt-2 border-t border-slate-100 text-xs">
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-slate-700 font-semibold">Capturar comentários da Página</span>
-              <input
-                type="checkbox"
-                disabled={!integration?.isConnected}
-                checked={integration?.captureFacebookComments ?? true}
-                onChange={() => handleToggleChannel('captureFacebookComments')}
-                className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-              />
-            </label>
-
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-slate-700 font-semibold">Capturar mensagens do Messenger</span>
-              <input
-                type="checkbox"
-                disabled={!integration?.isConnected}
-                checked={integration?.captureFacebookMessages ?? true}
-                onChange={() => handleToggleChannel('captureFacebookMessages')}
-                className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-              />
-            </label>
-          </div>
+      {loading ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>Carregando status da integração Meta...</span>
         </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* Coluna 1 e 2: Contas Conectadas + Canais de Captura */}
+          <div className="lg:col-span-2 space-y-5">
+            {/* Cards das contas conectadas */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="text-sm font-black text-slate-900">Contas Vinculadas</h3>
+                <span className="text-xs font-bold text-slate-500">
+                  Leads capturados via Meta:{' '}
+                  <strong className="text-emerald-700">{integration?.leadsGeneratedCount || 0}</strong>
+                </span>
+              </div>
 
-        {/* Card WhatsApp */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md">
-              <MessageCircle className="w-5 h-5" />
-            </div>
-            <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
-              integration?.isConnected ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
-            }`}>
-              {integration?.isConnected ? 'Ativo' : 'Aguardando'}
-            </span>
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                    <FacebookIcon className="w-4 h-4 text-blue-600" />
+                    <span>Página do Facebook</span>
+                  </div>
+                  <div className="text-sm font-black text-slate-900 truncate">
+                    {integration?.isConnected && integration.fbPageName
+                      ? integration.fbPageName
+                      : 'Não conectada'}
+                  </div>
+                  {integration?.fbPageId && integration.isConnected && (
+                    <div className="text-[11px] font-mono text-slate-400">ID: {integration.fbPageId}</div>
+                  )}
+                </div>
 
-          <div>
-            <h3 className="font-extrabold text-slate-900 text-base">WhatsApp Business Cloud</h3>
-            <p className="text-xs text-slate-500 font-mono mt-0.5">
-              {integration?.isConnected ? integration.whatsappPhoneNumber : 'Nenhum número vinculado'}
-            </p>
-          </div>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                    <InstagramIcon className="w-4 h-4 text-slate-800" />
+                    <span>Instagram Business</span>
+                  </div>
+                  <div className="text-sm font-black text-slate-900 truncate">
+                    {integration?.isConnected && integration.instagramUsername
+                      ? integration.instagramUsername
+                      : 'Não vinculado'}
+                  </div>
+                  {integration?.instagramAccountId && integration.isConnected && (
+                    <div className="text-[11px] font-mono text-slate-400">
+                      ID: {integration.instagramAccountId}
+                    </div>
+                  )}
+                </div>
+              </div>
 
-          <div className="space-y-2.5 pt-2 border-t border-slate-100 text-xs">
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-slate-700 font-semibold">Capturar novas conversas comerciais</span>
-              <input
-                type="checkbox"
-                disabled={!integration?.isConnected}
-                checked={integration?.captureWhatsappMessages ?? true}
-                onChange={() => handleToggleChannel('captureWhatsappMessages')}
-                className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
-              />
-            </label>
-            <div className="text-[11px] text-slate-400">
-              Notificação instantânea para o consultor da loja.
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      {/* Painel de Teste e Simulação ao Vivo */}
-      <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-slate-700" />
-              <h3 className="font-extrabold text-slate-900 text-base">
-                Simulador do Robô Meta (Teste em Tempo Real)
-              </h3>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Simule um comentário ou mensagem chegando das redes sociais para ver o lead sendo criado instantaneamente no seu CRM.
-            </p>
-          </div>
-
-          <div className="text-right">
-            <span className="text-[11px] font-bold text-slate-400 uppercase">Total Capturados</span>
-            <div className="text-xl font-black text-slate-900">{integration?.leadsGeneratedCount || 0} leads</div>
-          </div>
-        </div>
-
-        <form onSubmit={handleRunSimulation} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Canal de Origem</label>
-            <select
-              value={simChannel}
-              onChange={(e) => setSimChannel(e.target.value as any)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900"
-            >
-              <option value="instagram_comment">📸 Instagram — Comentário em Post</option>
-              <option value="instagram_direct">💬 Instagram — Direct Message (DM)</option>
-              <option value="facebook_comment">📘 Facebook — Comentário na Página</option>
-              <option value="whatsapp">🟢 WhatsApp — Mensagem Comercial</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Nome do Consumidor</label>
-            <input
-              type="text"
-              required
-              value={simAuthor}
-              onChange={(e) => setSimAuthor(e.target.value)}
-              placeholder="Ex: Amanda Prado"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Mensagem ou Comentário</label>
-            <input
-              type="text"
-              required
-              value={simMessage}
-              onChange={(e) => setSimMessage(e.target.value)}
-              placeholder="Ex: Quanto custa essa cozinha?"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
-            />
-          </div>
-
-          <div className="sm:col-span-3 flex justify-end pt-2">
-            <button
-              type="submit"
-              disabled={simulating || !integration?.isConnected}
-              className="px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs uppercase tracking-wider shadow-xs transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
-            >
-              {simulating ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Processando Webhook...</span>
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  <span>Simular Disparo do Webhook Meta</span>
-                </>
+              {integration?.lastWebhookError && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                  <strong>Aviso do Webhook:</strong> {integration.lastWebhookError}
+                </div>
               )}
-            </button>
-          </div>
-        </form>
+            </div>
 
-        {!integration?.isConnected && (
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-800 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>Conecte sua conta da Meta acima para ativar os gatilhos e testar o robô de captura.</span>
-          </div>
-        )}
-      </div>
-
-      {/* MODAL DE CONEXÃO OAUTH DA META */}
-      {isConnectModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col text-left">
-            
-            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold">
-                  <FacebookIcon className="w-4 h-4" />
-                </div>
+            {/* Regras de Captura por Canal */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                <Sliders className="w-4 h-4 text-emerald-600" />
                 <div>
-                  <h3 className="text-base font-black text-slate-900">Conectar com a Meta Business</h3>
-                  <p className="text-[11px] text-slate-500 font-mono">App ID: {META_CONFIG.APP_ID}</p>
+                  <h3 className="text-sm font-black text-slate-900">Gatilhos Automáticos para o CRM</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Escolha quais interações nas redes sociais devem gerar leads automaticamente na fila da loja.
+                  </p>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  {
+                    key: 'captureInstagramComments' as const,
+                    title: 'Comentários no Instagram',
+                    desc: 'Qualquer comentário em posts/reels da conta profissional.',
+                  },
+                  {
+                    key: 'captureInstagramDirects' as const,
+                    title: 'Mensagens no Direct (IG)',
+                    desc: 'Mensagens diretas enviadas para o Instagram da loja.',
+                  },
+                  {
+                    key: 'captureFacebookComments' as const,
+                    title: 'Comentários no Facebook',
+                    desc: 'Comentários em publicações ou anúncios da Página.',
+                  },
+                  {
+                    key: 'captureFacebookMessages' as const,
+                    title: 'Mensagens no Messenger',
+                    desc: 'Conversas iniciadas no chat da Página do Facebook.',
+                  },
+                ].map((item) => {
+                  const enabled = !!integration?.[item.key];
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => handleToggleChannel(item.key)}
+                      className={`p-3.5 rounded-xl border text-left transition-all flex items-start justify-between gap-3 cursor-pointer ${
+                        enabled
+                          ? 'bg-emerald-50/50 border-emerald-200'
+                          : 'bg-slate-50 border-slate-200 opacity-75'
+                      }`}
+                    >
+                      <div>
+                        <div className="text-xs font-black text-slate-900">{item.title}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{item.desc}</div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                          enabled
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-300 text-slate-700'
+                        }`}
+                      >
+                        {enabled ? 'Ativo' : 'Off'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Coluna 3: Teste Rápido de Chegada no CRM */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 h-fit">
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+              <Zap className="w-4 h-4 text-emerald-600" />
+              <div>
+                <h3 className="text-sm font-black text-slate-900">Testar Entrada no CRM</h3>
+                <p className="text-[11px] text-slate-500">
+                  Dispare um evento de teste para verificar o lead caindo no CRM e na fila de vendedores.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleRunSimulation} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Canal de Origem</label>
+                <select
+                  value={simChannel}
+                  onChange={(e) => setSimChannel(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 outline-none focus:border-emerald-500"
+                >
+                  <option value="instagram_comment">Comentário no Instagram</option>
+                  <option value="instagram_direct">Direct no Instagram</option>
+                  <option value="facebook_comment">Comentário no Facebook</option>
+                  <option value="facebook_message">Mensagem no Messenger</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Nome / @ do Cliente</label>
+                <input
+                  type="text"
+                  required
+                  value={simAuthor}
+                  onChange={(e) => setSimAuthor(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Mensagem / Comentário</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={simMessage}
+                  onChange={(e) => setSimMessage(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 outline-none focus:border-emerald-500"
+                />
               </div>
 
               <button
-                type="button"
-                onClick={() => setIsConnectModalOpen(false)}
-                className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition-colors"
+                type="submit"
+                disabled={simulating}
+                className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
               >
-                <X className="w-5 h-5" />
+                {simulating ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>{simulating ? 'Enviando...' : 'Testar Captura de Lead'}</span>
               </button>
-            </div>
-
-            <form onSubmit={handleConnectAccount} className="p-6 space-y-4">
-              <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-900 font-medium">
-                Selecione a Página do Facebook da loja e o perfil comercial do Instagram para conceder permissão de leitura de mensagens e comentários.
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Página do Facebook da Loja *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={connectionForm.pageName}
-                  onChange={(e) => setConnectionForm({ ...connectionForm, pageName: e.target.value })}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Perfil Comercial do Instagram *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={connectionForm.instaUser}
-                  onChange={(e) => setConnectionForm({ ...connectionForm, instaUser: e.target.value })}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  WhatsApp Business Comercial
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={15}
-                  value={connectionForm.whatsappNumber}
-                  onChange={(e) => setConnectionForm({ ...connectionForm, whatsappNumber: formatPhone(e.target.value) })}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-
-              <div className="pt-3 flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsConnectModalOpen(false)}
-                  className="w-1/3 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs uppercase"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="w-2/3 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs uppercase tracking-wider shadow-md shadow-blue-600/30 transition-all flex items-center justify-center gap-2"
-                >
-                  {saving ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Conectando...</span>
-                    </>
-                  ) : (
-                    <span>Autorizar e Conectar</span>
-                  )}
-                </button>
-              </div>
             </form>
 
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
+              <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <span>
+                Pré-requisito da Meta: sua conta do Instagram precisa estar no modo <strong>Profissional (Comercial/Criador)</strong> e vinculada a uma <strong>Página do Facebook</strong>.
+              </span>
+            </div>
           </div>
         </div>
       )}
-
     </div>
   );
 };

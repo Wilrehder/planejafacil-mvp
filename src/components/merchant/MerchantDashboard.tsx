@@ -21,6 +21,7 @@ import { MerchantAnalytics } from './MerchantAnalytics';
 import { OrderFolderModal } from './OrderFolderModal';
 import { MerchantFinancialModal } from './MerchantFinancialModal';
 import { MerchantMetaIntegration } from './MerchantMetaIntegration';
+import { parseMetaOAuthCallbackFromUrl } from '../../lib/metaService';
 import { AssemblerMobileView } from './AssemblerMobileView';
 import { SignContractModal } from './SignContractModal';
 import { StoreContractModal } from '../admin/StoreContractModal';
@@ -142,6 +143,14 @@ export const MerchantDashboard: React.FC = () => {
   const perms = getRolePermissions(currentUser?.role);
   const isStoreOwner = perms.canViewB2BBilling;
   const isStoreAssembler = perms.isMobileAssemblerOnly;
+
+  // Detectar retorno do OAuth Meta (Facebook/Instagram) e abrir automaticamente a aba Redes Sociais
+  useEffect(() => {
+    const callback = parseMetaOAuthCallbackFromUrl();
+    if (callback && !isStoreAssembler && canAccessMerchantTab(currentUser?.role, 'meta')) {
+      setMerchantTab('meta');
+    }
+  }, [currentUser?.role, isStoreAssembler]);
 
   // Redirecionar para aba inicial permitida caso a aba atual não pertença ao perfil
   useEffect(() => {
@@ -502,6 +511,7 @@ export const MerchantDashboard: React.FC = () => {
     fila: 'Fila da Vez & SLA',
     comissoes: currentUser?.role === 'store_operator' ? 'Metas & Comissão' : 'Comissões & Fechamento',
     moveis_convencionais: 'Móveis Convencionais',
+    meta: 'Redes Sociais (Meta)',
     analytics: 'Financeiro & DRE',
     settings: 'Configurações',
   };
@@ -643,6 +653,12 @@ export const MerchantDashboard: React.FC = () => {
           onMonthChange={setCommissionsMonth}
           userId={currentUser?.userId}
           userRole={currentUser?.role || 'store_owner'}
+        />
+      ) : merchantTab === 'meta' && (perms.canViewCommercialSettings || perms.canManageLeadQueue) ? (
+        <MerchantMetaIntegration
+          storeId={activeTenantUuid}
+          storeName={currentStore.name}
+          storePlan={activePlan}
         />
       ) : merchantTab === 'moveis_convencionais' && perms.canViewConventionalFurniture ? (
         <ConventionalFurnitureView tenantId={activeTenantUuid} />

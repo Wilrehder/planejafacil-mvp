@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Building2, 
-  DollarSign, 
-  MessageSquare, 
-  Palette, 
-  ShieldCheck, 
+import {
+  Building2,
+  DollarSign,
+  MessageSquare,
+  Palette,
+  ShieldCheck,
   User,
   Check,
   Plus,
@@ -204,7 +204,7 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden space-y-0">
-      
+
       {/* Navigation Sub-tabs */}
       <div className="border-b border-slate-200 px-6 pt-4 flex space-x-6 overflow-x-auto">
         {[
@@ -222,11 +222,10 @@ export const SettingsView: React.FC = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
-              className={`pb-4 text-xs font-bold flex items-center space-x-2 border-b-2 whitespace-nowrap transition-colors ${
-                isActive
-                  ? 'border-brand-600 text-brand-600'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
-              }`}
+              className={`pb-4 text-xs font-bold flex items-center space-x-2 border-b-2 whitespace-nowrap transition-colors ${isActive
+                ? 'border-brand-600 text-brand-600'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+                }`}
             >
               <Icon className="w-4 h-4" />
               <span>{tab.label}</span>
@@ -236,7 +235,7 @@ export const SettingsView: React.FC = () => {
       </div>
 
       <div className="p-6 sm:p-8 max-w-4xl">
-        
+
         {/* CONTRATO B2B TAB */}
         {activeTab === 'contrato_b2b' && <B2BContractTemplateEditor />}
 
@@ -468,7 +467,7 @@ export const SettingsView: React.FC = () => {
 
             {/* Grid dos Dois Planos */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
+
               {/* PLANO BÁSICO */}
               <div className="p-6 rounded-3xl border-2 border-slate-200 bg-white shadow-xs space-y-5 flex flex-col justify-between">
                 <div className="space-y-4">
@@ -523,11 +522,10 @@ export const SettingsView: React.FC = () => {
                       return (
                         <label
                           key={mod.key}
-                          className={`flex items-start space-x-3 p-2.5 rounded-xl border cursor-pointer transition-all ${
-                            isChecked
-                              ? 'bg-slate-50 border-slate-300'
-                              : 'bg-white border-dashed border-slate-200 opacity-60 hover:opacity-100'
-                          }`}
+                          className={`flex items-start space-x-3 p-2.5 rounded-xl border cursor-pointer transition-all ${isChecked
+                            ? 'bg-slate-50 border-slate-300'
+                            : 'bg-white border-dashed border-slate-200 opacity-60 hover:opacity-100'
+                            }`}
                         >
                           <input
                             type="checkbox"
@@ -609,11 +607,10 @@ export const SettingsView: React.FC = () => {
                       return (
                         <label
                           key={mod.key}
-                          className={`flex items-start space-x-3 p-2.5 rounded-xl border cursor-pointer transition-all ${
-                            isChecked
-                              ? 'bg-emerald-50/40 border-emerald-300'
-                              : 'bg-white border-dashed border-slate-200 opacity-60 hover:opacity-100'
-                          }`}
+                          className={`flex items-start space-x-3 p-2.5 rounded-xl border cursor-pointer transition-all ${isChecked
+                            ? 'bg-emerald-50/40 border-emerald-300'
+                            : 'bg-white border-dashed border-slate-200 opacity-60 hover:opacity-100'
+                            }`}
                         >
                           <input
                             type="checkbox"
@@ -759,9 +756,9 @@ export const SettingsView: React.FC = () => {
             <h3 className="text-lg font-bold text-slate-900">Logotipo Oficial Ativo</h3>
             <div className="p-6 rounded-2xl border border-slate-200 bg-slate-50 text-center space-y-4">
               <div className="p-4 bg-white rounded-2xl border border-slate-200 w-fit mx-auto shadow-sm">
-                <img 
-                  src="/logo.png" 
-                  alt="PlanejaFácil Logo Oficial" 
+                <img
+                  src="/logo.png"
+                  alt="PlanejaFácil Logo Oficial"
                   className="h-20 w-auto object-contain mx-auto"
                 />
               </div>
@@ -802,13 +799,17 @@ export const SettingsView: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs border-t border-slate-800">
                   <div className="p-3 bg-white/5 rounded-2xl border border-white/10 space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400">Domínio Registrado</span>
-                    <div className="font-mono text-emerald-400 font-bold">useplanejafacil.com</div>
+                    <span className="text-[10px] uppercase font-bold text-slate-400">URL do Webhook Oficial (Meta Developers)</span>
+                    <div className="font-mono text-emerald-400 font-bold break-all select-all">
+                      https://inqgxjdvuizsdtolrwfb.supabase.co/functions/v1/meta-webhook
+                    </div>
                   </div>
 
                   <div className="p-3 bg-white/5 rounded-2xl border border-white/10 space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400">Canal dos Lojistas</span>
-                    <div className="text-slate-200 font-bold">Exclusivo Plano Pro (Sem Custo por Lead)</div>
+                    <span className="text-[10px] uppercase font-bold text-slate-400">Token de Verificação (Verify Token)</span>
+                    <div className="font-mono text-slate-100 font-bold select-all">
+                      planejafacil_meta_webhook_2026
+                    </div>
                   </div>
                 </div>
               </div>

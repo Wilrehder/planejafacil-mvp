@@ -354,7 +354,7 @@ export function canAccessMerchantTab(role: string | null | undefined, tab: Merch
     case 'settings':
       return p.canViewCommercialSettings;
     case 'meta':
-      return false;
+      return p.canViewCommercialSettings || p.canManageLeadQueue;
     default:
       return false;
   }

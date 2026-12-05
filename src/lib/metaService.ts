@@ -5,33 +5,88 @@ export interface StoreMetaIntegration {
   tenantId: string;
   isConnected: boolean;
   metaAppId: string;
-  fbPageId?: string;
-  fbPageName?: string;
-  instagramAccountId?: string;
-  instagramUsername?: string;
-  whatsappPhoneNumber?: string;
+  metaUserName?: string | null;
+  fbPageId?: string | null;
+  fbPageName?: string | null;
+  instagramAccountId?: string | null;
+  instagramUsername?: string | null;
+  whatsappPhoneNumber?: string | null;
   captureInstagramComments: boolean;
   captureInstagramDirects: boolean;
   captureFacebookComments: boolean;
   captureFacebookMessages: boolean;
   captureWhatsappMessages: boolean;
-  lastSyncAt?: string;
+  webhookSubscribed?: boolean;
+  webhookVerifiedAt?: string | null;
+  tokenExpiresAt?: string | null;
+  lastWebhookError?: string | null;
+  lastSyncAt?: string | null;
   leadsGeneratedCount: number;
 }
 
+export interface MetaAvailablePage {
+  id: string;
+  name: string;
+  instagramAccountId?: string | null;
+  instagramUsername?: string | null;
+}
+
+// Credenciais públicas de OAuth (APP_SECRET fica exclusivamente nos Secrets do servidor Supabase)
 export const META_CONFIG = {
   APP_ID: '1113302228332124',
-  APP_SECRET: 'ecd3187e313dbea943762feb1f133b74',
-  REDIRECT_URI: 'https://www.useplanejafacil.com',
+  GRAPH_VERSION: 'v21.0',
+  WEBHOOK_URL: 'https://inqgxjdvuizsdtolrwfb.supabase.co/functions/v1/meta-webhook',
+  WEBHOOK_VERIFY_TOKEN: 'planejafacil_meta_webhook_2026',
   REQUIRED_PERMISSIONS: [
     'pages_show_list',
     'pages_read_engagement',
+    'pages_messaging',
     'instagram_basic',
     'instagram_manage_comments',
     'instagram_manage_messages',
-    'whatsapp_business_messaging'
-  ]
+  ],
 };
+
+export function getMetaOAuthRedirectUri(): string {
+  if (typeof window === 'undefined') return 'https://www.useplanejafacil.com/';
+  return `${window.location.origin}/`;
+}
+
+export function buildMetaOAuthUrl(tenantId: string): string {
+  const redirectUri = getMetaOAuthRedirectUri();
+  const statePayload = btoa(JSON.stringify({ source: 'planejafacil_meta', tenantId }));
+  const url = new URL(`https://www.facebook.com/${META_CONFIG.GRAPH_VERSION}/dialog/oauth`);
+  url.searchParams.set('client_id', META_CONFIG.APP_ID);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('state', statePayload);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', META_CONFIG.REQUIRED_PERMISSIONS.join(','));
+  return url.toString();
+}
+
+export function parseMetaOAuthCallbackFromUrl(): {
+  code: string;
+  tenantId: string;
+  error?: string;
+} | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const stateRaw = params.get('state');
+  if (!stateRaw) return null;
+
+  try {
+    const parsed = JSON.parse(atob(stateRaw));
+    if (parsed?.source !== 'planejafacil_meta' || !parsed?.tenantId) {
+      return null;
+    }
+    const err = params.get('error_description') || params.get('error') || undefined;
+    const code = params.get('code') || '';
+    if (!code && !err) return null;
+    return { code, tenantId: String(parsed.tenantId), error: err };
+  } catch {
+    return null;
+  }
+}
 
 export async function getStoreMetaIntegration(tenantId: string): Promise<StoreMetaIntegration> {
   const defaultIntegration: StoreMetaIntegration = {
@@ -43,6 +98,7 @@ export async function getStoreMetaIntegration(tenantId: string): Promise<StoreMe
     captureFacebookComments: true,
     captureFacebookMessages: true,
     captureWhatsappMessages: true,
+    webhookSubscribed: false,
     leadsGeneratedCount: 0,
   };
 
@@ -60,8 +116,9 @@ export async function getStoreMetaIntegration(tenantId: string): Promise<StoreMe
     return {
       id: data.id,
       tenantId: data.tenant_id,
-      isConnected: data.is_connected,
+      isConnected: !!data.is_connected,
       metaAppId: data.meta_app_id || META_CONFIG.APP_ID,
+      metaUserName: data.meta_user_name,
       fbPageId: data.fb_page_id,
       fbPageName: data.fb_page_name,
       instagramAccountId: data.instagram_account_id,
@@ -72,6 +129,10 @@ export async function getStoreMetaIntegration(tenantId: string): Promise<StoreMe
       captureFacebookComments: data.capture_facebook_comments ?? true,
       captureFacebookMessages: data.capture_facebook_messages ?? true,
       captureWhatsappMessages: data.capture_whatsapp_messages ?? true,
+      webhookSubscribed: !!data.webhook_subscribed,
+      webhookVerifiedAt: data.webhook_verified_at,
+      tokenExpiresAt: data.token_expires_at,
+      lastWebhookError: data.last_webhook_error,
       lastSyncAt: data.last_sync_at,
       leadsGeneratedCount: data.leads_generated_count || 0,
     };
@@ -80,27 +141,32 @@ export async function getStoreMetaIntegration(tenantId: string): Promise<StoreMe
   }
 }
 
-export async function saveStoreMetaIntegration(integration: StoreMetaIntegration): Promise<{ success: boolean; error?: string }> {
+export async function saveStoreMetaIntegration(
+  integration: StoreMetaIntegration
+): Promise<{ success: boolean; error?: string }> {
   try {
     const { error } = await supabase
       .from('store_meta_integrations')
-      .upsert({
-        tenant_id: integration.tenantId,
-        is_connected: integration.isConnected,
-        meta_app_id: META_CONFIG.APP_ID,
-        fb_page_id: integration.fbPageId,
-        fb_page_name: integration.fbPageName,
-        instagram_account_id: integration.instagramAccountId,
-        instagram_username: integration.instagramUsername,
-        whatsapp_phone_number: integration.whatsappPhoneNumber,
-        capture_instagram_comments: integration.captureInstagramComments,
-        capture_instagram_directs: integration.captureInstagramDirects,
-        capture_facebook_comments: integration.captureFacebookComments,
-        capture_facebook_messages: integration.captureFacebookMessages,
-        capture_whatsapp_messages: integration.captureWhatsappMessages,
-        last_sync_at: integration.isConnected ? new Date().toISOString() : null,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'tenant_id' });
+      .upsert(
+        {
+          tenant_id: integration.tenantId,
+          is_connected: integration.isConnected,
+          meta_app_id: META_CONFIG.APP_ID,
+          fb_page_id: integration.fbPageId,
+          fb_page_name: integration.fbPageName,
+          instagram_account_id: integration.instagramAccountId,
+          instagram_username: integration.instagramUsername,
+          whatsapp_phone_number: integration.whatsappPhoneNumber,
+          capture_instagram_comments: integration.captureInstagramComments,
+          capture_instagram_directs: integration.captureInstagramDirects,
+          capture_facebook_comments: integration.captureFacebookComments,
+          capture_facebook_messages: integration.captureFacebookMessages,
+          capture_whatsapp_messages: integration.captureWhatsappMessages,
+          last_sync_at: integration.isConnected ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'tenant_id' }
+      );
 
     if (error) {
       return { success: false, error: error.message };
@@ -109,6 +175,99 @@ export async function saveStoreMetaIntegration(integration: StoreMetaIntegration
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Erro ao salvar integração.' };
+  }
+}
+
+export async function exchangeMetaOAuthCode(
+  tenantId: string,
+  code: string,
+  redirectUri: string
+): Promise<{
+  success: boolean;
+  autoConnected?: boolean;
+  pages?: MetaAvailablePage[];
+  connectedPage?: {
+    fbPageId: string;
+    fbPageName: string;
+    instagramAccountId?: string | null;
+    instagramUsername?: string | null;
+    webhookSubscribed: boolean;
+    webhookWarning?: string | null;
+  };
+  error?: string;
+}> {
+  try {
+    const { data, error } = await supabase.functions.invoke('meta-oauth', {
+      body: {
+        action: 'exchange_code',
+        tenantId,
+        code,
+        redirectUri,
+      },
+    });
+    if (error) {
+      return { success: false, error: error.message || 'Falha ao conectar com a Meta.' };
+    }
+    if (!data?.success) {
+      return { success: false, error: data?.error || 'Não foi possível concluir a autenticação Meta.' };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Erro ao comunicar com o servidor OAuth Meta.' };
+  }
+}
+
+export async function selectMetaPage(
+  tenantId: string,
+  fbPageId: string,
+  whatsappPhoneNumber?: string
+): Promise<{
+  success: boolean;
+  connectedPage?: {
+    fbPageId: string;
+    fbPageName: string;
+    instagramAccountId?: string | null;
+    instagramUsername?: string | null;
+    webhookSubscribed: boolean;
+    webhookWarning?: string | null;
+  };
+  error?: string;
+}> {
+  try {
+    const { data, error } = await supabase.functions.invoke('meta-oauth', {
+      body: {
+        action: 'select_page',
+        tenantId,
+        fbPageId,
+        whatsappPhoneNumber,
+      },
+    });
+    if (error) {
+      return { success: false, error: error.message || 'Falha ao vincular página.' };
+    }
+    if (!data?.success) {
+      return { success: false, error: data?.error || 'Falha ao vincular página selecionada.' };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Erro ao vincular página Meta.' };
+  }
+}
+
+export async function disconnectMetaIntegration(
+  tenantId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { data, error } = await supabase.functions.invoke('meta-oauth', {
+      body: {
+        action: 'disconnect',
+        tenantId,
+      },
+    });
+    if (error) return { success: false, error: error.message };
+    return { success: !!data?.success, error: data?.error };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Erro ao desconectar integração Meta.' };
   }
 }
 
@@ -139,4 +298,3 @@ export async function simulateMetaLeadCapture(params: {
     return { success: false, error: err?.message || 'Erro ao processar simulação.' };
   }
 }
-

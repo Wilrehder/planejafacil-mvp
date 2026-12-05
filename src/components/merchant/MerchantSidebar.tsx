@@ -16,6 +16,7 @@ import {
   ChevronRight,
   X,
   TrendingUp,
+  Share2,
 } from 'lucide-react';
 import type { MerchantTab } from '../../types';
 import { Logo } from '../common/Logo';
@@ -67,6 +68,17 @@ export function getAuthorizedDepartmentsForRole(
                 keywords: 'fila da vez sla rodizio distribuicao vendedores',
                 tab: 'fila' as MerchantTab,
                 icon: ListOrdered,
+              },
+            ]
+          : []),
+        ...(perms.canViewCommercialSettings || perms.canManageLeadQueue
+          ? [
+              {
+                id: 'meta',
+                label: 'Redes Sociais (Meta)',
+                keywords: 'meta facebook instagram direct comentario leads redes sociais integracao',
+                tab: 'meta' as MerchantTab,
+                icon: Share2,
               },
             ]
           : []),
