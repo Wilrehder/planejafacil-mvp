@@ -40,10 +40,9 @@ export const META_CONFIG = {
   REQUIRED_PERMISSIONS: [
     'pages_show_list',
     'pages_read_engagement',
-    'pages_messaging',
     'instagram_basic',
-    'instagram_manage_comments',
     'instagram_manage_messages',
+    'business_management',
   ],
 };
 
