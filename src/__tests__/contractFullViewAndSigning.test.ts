@@ -3,7 +3,10 @@ import {
   DEFAULT_CONTRACT_CLAUSES,
   generateContractPdfDoc,
   getContractSigningUrl,
-  generateContractQrCodeDataUrl
+  generateContractQrCodeDataUrl,
+  fetchStoreContractTemplate,
+  createEmptyContractClause,
+  renumberContractClauses
 } from '../lib/customerContractService';
 import { Order, StoreContractTemplate } from '../types';
 
@@ -134,5 +137,62 @@ describe('PLANEJA FÁCIL — Verificação Integral do Contrato e Assinatura Ele
     const sumAllocations = allocations.reduce((acc: number, a: any) => acc + (a.totalAmount || 0), 0);
     expect(sumAllocations).toBe(62312.85);
     expect(proposal.finalOrderTotal).toBe(62312.85);
+  });
+
+  it('5. Nova loja inicia com cláusulas em branco e permite adicionar, editar e renumerar cláusulas livremente', async () => {
+    const newStoreTemplate = await fetchStoreContractTemplate('');
+    expect(newStoreTemplate.clauses).toEqual([]);
+    expect(newStoreTemplate.companyName).toBe('');
+    expect(newStoreTemplate.logoUrl).toBe('');
+
+    const c1 = { ...createEmptyContractClause(1), title: 'Política de Garantia Própria', text: 'Garantia de 5 anos em ferragens.' };
+    const c2 = { ...createEmptyContractClause(2), title: 'Condições de Montagem', text: 'Local deve estar livre e limpo.' };
+    const renumbered = renumberContractClauses([c1, c2]);
+
+    expect(renumbered).toHaveLength(2);
+    expect(renumbered[0].number).toBe('CLÁUSULA 1ª');
+    expect(renumbered[0].title).toBe('Política de Garantia Própria');
+    expect(renumbered[1].number).toBe('CLÁUSULA 2ª');
+
+    // Ao remover a primeira, a segunda assume CLÁUSULA 1ª automaticamente
+    const afterRemove = renumberContractClauses([renumbered[1]]);
+    expect(afterRemove).toHaveLength(1);
+    expect(afterRemove[0].number).toBe('CLÁUSULA 1ª');
+    expect(afterRemove[0].title).toBe('Condições de Montagem');
+  });
+
+  it('6. Gera PDF corretamente tanto com cláusulas personalizadas + logo + comentários do ERP quanto com 0 cláusulas', async () => {
+    const customDoc = await generateContractPdfDoc({
+      order: {
+        ...mockOrder,
+        orderNotes: 'Comentário do ERP: instalar puxadores dourados no módulo aéreo e validar ponto elétrico.',
+      },
+      template: {
+        ...mockTemplate,
+        logoUrl: 'https://example.com/logo-loja.png',
+        clauses: [
+          {
+            id: 'custom-1',
+            number: 'CLÁUSULA 1ª',
+            title: 'TERMO PERSONALIZADO DA LOJA PARCEIRA COM TÍTULO EXTENSO PARA TESTE DE QUEBRA DE LINHA',
+            text: 'Cláusula totalmente personalizada criada pela loja parceira para validação de layout e espaçamento no PDF.'
+          }
+        ]
+      },
+      lead: mockLead
+    });
+    expect(customDoc).toBeDefined();
+    expect(customDoc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+
+    const zeroClausesDoc = await generateContractPdfDoc({
+      order: mockOrder,
+      template: {
+        ...mockTemplate,
+        clauses: []
+      },
+      lead: mockLead
+    });
+    expect(zeroClausesDoc).toBeDefined();
+    expect(zeroClausesDoc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
   });
 });

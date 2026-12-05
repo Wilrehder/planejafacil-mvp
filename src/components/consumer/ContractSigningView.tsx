@@ -236,8 +236,9 @@ export const ContractSigningView: React.FC<ContractSigningViewProps> = ({ token,
   const { order, template, snapshot } = contractData;
 
   // Extração robusta priorizando o Snapshot oficial
-  const storeName = snapshot?.contractor?.tradeName || snapshot?.contractor?.companyName || template?.tradeName || template?.companyName || 'Loja Parceira Planeja Fácil';
+  const storeName = snapshot?.contractor?.tradeName || snapshot?.contractor?.companyName || template?.tradeName || template?.companyName || 'Loja Parceira';
   const storeCompanyName = snapshot?.contractor?.companyName || template?.companyName || storeName;
+  const storeLogoUrl = snapshot?.contractor?.logoUrl || template?.logoUrl || '';
   const storeCnpj = snapshot?.contractor?.cnpj || template?.cnpj || '';
   const storeAddress = snapshot?.contractor?.address || template?.address || '';
   const storePhone = snapshot?.contractor?.phone || template?.phone || '';
@@ -283,14 +284,12 @@ export const ContractSigningView: React.FC<ContractSigningViewProps> = ({ token,
   const deliveryReference = snapshot?.delivery?.deliveryReference || 'Contados expressamente em dias úteis a partir da conclusão da Medição Fina presencial e da assinatura formal do Projeto Executivo Final.';
   const orderNotes = (snapshot?.delivery?.observations || order.orderNotes || order.order_notes || order.commercialProposal?.observations || '').trim();
 
-  // Cláusulas
-  const clauses: ContractClause[] = snapshot?.clauses && Array.isArray(snapshot.clauses) && snapshot.clauses.length > 0
+  // Cláusulas personalizadas da loja (respeitando lista vazia quando opcional)
+  const clauses: ContractClause[] = Array.isArray(snapshot?.clauses)
     ? snapshot.clauses
-    : (template?.clauses && Array.isArray(template.clauses) && template.clauses.length > 0 
-      ? template.clauses 
+    : (Array.isArray(template?.clauses)
+      ? template.clauses
       : []);
-
-  const hasMissingClauses = clauses.length === 0;
 
   return (
     <div className="min-h-screen bg-slate-100 py-6 sm:py-10 px-3 sm:px-6 flex flex-col items-center">
@@ -298,12 +297,22 @@ export const ContractSigningView: React.FC<ContractSigningViewProps> = ({ token,
         
         {/* Top Header Card */}
         <div className="bg-[#1B2B48] text-white p-6 sm:p-7 rounded-3xl shadow-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center space-x-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-bold flex-shrink-0">
-              <FileCheck className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-4 min-w-0">
+            {storeLogoUrl ? (
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white p-1.5 flex items-center justify-center flex-shrink-0 overflow-hidden shadow-md">
+                <img
+                  src={storeLogoUrl}
+                  alt={`Logo ${storeName}`}
+                  className="max-w-full max-h-full object-contain"
+                />
+              </div>
+            ) : (
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-bold flex-shrink-0">
+                <FileCheck className="w-6 h-6" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400 block">
                   Contrato de Fornecimento Sob Medida
                 </span>
@@ -311,7 +320,7 @@ export const ContractSigningView: React.FC<ContractSigningViewProps> = ({ token,
                   Versão {contractVer}
                 </span>
               </div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-white leading-tight">{storeName}</h1>
+              <h1 className="text-lg sm:text-xl font-extrabold text-white leading-tight break-words">{storeName}</h1>
               <p className="text-xs text-slate-300">
                 Pedido <strong className="text-white">{orderNum}</strong> • Emissão: {orderDate}
               </p>
@@ -381,23 +390,31 @@ export const ContractSigningView: React.FC<ContractSigningViewProps> = ({ token,
           </div>
         )}
 
-        {/* Alerta de Cláusulas Ausentes */}
-        {hasMissingClauses && (
-          <div className="bg-rose-50 border-2 border-rose-300 p-5 rounded-3xl text-rose-950 flex items-start space-x-3 text-xs">
-            <AlertTriangle className="w-6 h-6 text-rose-600 flex-shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <strong className="text-sm font-black text-rose-900 block">Cláusulas Contratuais Não Localizadas</strong>
-              <p className="text-rose-800 leading-relaxed">
-                As cláusulas e termos deste contrato não foram carregadas corretamente. Por exigência de segurança jurídica e integridade contratual, o botão de assinatura permanecerá bloqueado até que a loja regularize as cláusulas.
-              </p>
-            </div>
-          </div>
-        )}
-
         {/* ============================================================== */}
         {/* CORPO INTEGRAL DO CONTRATO COMERCIAL E TÉCNICO (DOCUMENT VIEW) */}
         {/* ============================================================== */}
         <div className="bg-white rounded-3xl shadow-lg border border-slate-200 p-6 sm:p-10 space-y-8 text-xs text-slate-800">
+
+          {/* Cabeçalho Formal do Documento com Logo da Loja */}
+          {storeLogoUrl && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b-2 border-slate-200">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="w-16 h-16 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
+                  <img src={storeLogoUrl} alt={`Logo ${storeName}`} className="max-w-full max-h-full object-contain" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700 block">Instrumento Particular de Compra e Venda</span>
+                  <h2 className="text-base sm:text-lg font-black text-[#1B2B48] break-words">{storeName}</h2>
+                  {storeCnpj && <p className="text-[11px] text-slate-500">CNPJ: {storeCnpj}</p>}
+                </div>
+              </div>
+              <div className="sm:text-right shrink-0">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">Contrato Nº</span>
+                <strong className="text-sm font-black text-[#1B2B48]">{orderNum}</strong>
+                <span className="text-[10px] text-slate-400 block">v{contractVer} • {orderDate}</span>
+              </div>
+            </div>
+          )}
 
           {/* 1. IDENTIFICAÇÃO COMPLETA DAS PARTES */}
           <section className="space-y-4 border-b border-slate-200 pb-6">
@@ -644,31 +661,33 @@ export const ContractSigningView: React.FC<ContractSigningViewProps> = ({ token,
             </div>
           </section>
 
-          {/* 5. TERMOS E CLÁUSULAS CONTRATUAIS COMPLETAS */}
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2 text-[#1B2B48]">
-                <FileText className="w-4 h-4 text-emerald-600" />
-                <h2 className="text-sm font-black uppercase tracking-wide">5. Termos e Cláusulas Contratuais Gerais</h2>
-              </div>
-              <span className="text-[10px] text-slate-500 font-semibold">
-                {clauses.length} Cláusulas Contratuais
-              </span>
-            </div>
-
-            <div className="space-y-3.5 max-h-[480px] overflow-y-auto pr-2 text-[11px] text-slate-700 border border-slate-200 p-5 rounded-2xl bg-slate-50 divide-y divide-slate-200/70">
-              {clauses.map((clause, idx) => (
-                <div key={clause.id || idx} className={`space-y-1.5 ${idx > 0 ? 'pt-3.5' : ''}`}>
-                  <strong className="text-slate-900 block font-extrabold text-xs">
-                    {clause.number} — {clause.title}
-                  </strong>
-                  <p className="text-justify leading-relaxed whitespace-pre-line text-slate-600">
-                    {clause.text}
-                  </p>
+          {/* 5. TERMOS E CLÁUSULAS CONTRATUAIS PERSONALIZADAS */}
+          {clauses.length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center space-x-2 text-[#1B2B48]">
+                  <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <h2 className="text-sm font-black uppercase tracking-wide">5. Termos e Cláusulas Contratuais</h2>
                 </div>
-              ))}
-            </div>
-          </section>
+                <span className="text-[10px] text-slate-500 font-semibold shrink-0">
+                  {clauses.length} {clauses.length === 1 ? 'Cláusula' : 'Cláusulas'}
+                </span>
+              </div>
+
+              <div className="space-y-4 text-xs text-slate-700 border border-slate-200 p-5 sm:p-6 rounded-2xl bg-slate-50/80 divide-y divide-slate-200/80">
+                {clauses.map((clause, idx) => (
+                  <div key={clause.id || idx} className={`space-y-1.5 ${idx > 0 ? 'pt-4' : ''}`}>
+                    <strong className="text-[#1B2B48] block font-extrabold text-xs break-words">
+                      {clause.number || `CLÁUSULA ${idx + 1}ª`}{clause.title ? ` — ${clause.title}` : ''}
+                    </strong>
+                    <p className="text-justify leading-relaxed whitespace-pre-line break-words text-slate-600">
+                      {clause.text}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* FORMULÁRIO DE ASSINATURA ELETRÔNICA DO CLIENTE */}
           {!signSuccess && (
@@ -767,7 +786,7 @@ export const ContractSigningView: React.FC<ContractSigningViewProps> = ({ token,
               {/* Botão de Confirmação */}
               <button
                 type="submit"
-                disabled={isSubmitting || hasMissingClauses || !signerName.trim() || !signerCpf.trim() || !agreedTerms}
+                disabled={isSubmitting || !signerName.trim() || !signerCpf.trim() || !agreedTerms}
                 className="w-full py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm shadow-xl shadow-emerald-600/20 transition-all flex items-center justify-center space-x-2 cursor-pointer"
               >
                 {isSubmitting ? (

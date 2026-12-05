@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   SlidersHorizontal, 
   CreditCard, 
@@ -17,7 +17,11 @@ import {
   Building2,
   Calendar,
   Save,
-  RotateCcw
+  Upload,
+  Image as ImageIcon,
+  ChevronUp,
+  ChevronDown,
+  Sparkles
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { 
@@ -34,6 +38,9 @@ import {
 import {
   fetchStoreContractTemplate,
   saveStoreContractTemplate,
+  uploadStoreContractLogo,
+  createEmptyContractClause,
+  renumberContractClauses,
   DEFAULT_CONTRACT_CLAUSES
 } from '../../lib/customerContractService';
 import { StoreContractTemplate, ContractClause } from '../../types';
@@ -76,7 +83,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
   // Feedback Toast
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Modelo de Contrato Comercial da Loja
+  // Modelo de Contrato Comercial da Loja (inicia em branco para personalização livre)
   const [contractTemplate, setContractTemplate] = useState<StoreContractTemplate>({
     tenantId,
     companyName: '',
@@ -85,10 +92,13 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
     address: '',
     phone: '',
     email: '',
+    logoUrl: '',
     defaultDeliveryDays: 45,
-    clauses: DEFAULT_CONTRACT_CLAUSES
+    clauses: []
   });
   const [isSavingContractTemplate, setIsSavingContractTemplate] = useState(false);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setFeedback({ type, text });
@@ -118,6 +128,85 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
     }
   };
 
+  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!isOwnerOrManager) {
+      showToast('Apenas a gerência ou proprietário pode alterar a foto da loja.', 'error');
+      return;
+    }
+
+    setIsUploadingLogo(true);
+    try {
+      const uploadRes = await uploadStoreContractLogo(tenantId, file);
+      if (!uploadRes.success || !uploadRes.url) {
+        throw new Error(uploadRes.error || 'Não foi possível enviar a foto da loja.');
+      }
+
+      const updatedTemplate: StoreContractTemplate = {
+        ...contractTemplate,
+        tenantId,
+        logoUrl: uploadRes.url,
+      };
+      setContractTemplate(updatedTemplate);
+
+      // Persiste imediatamente a URL no banco para não perder a imagem
+      const saveRes = await saveStoreContractTemplate(updatedTemplate);
+      if (!saveRes.success) {
+        showToast('Foto enviada! Clique em "Salvar Modelo de Contrato" para confirmar.', 'success');
+      } else {
+        showToast('Foto da loja adicionada ao contrato com sucesso!');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao enviar foto da loja.', 'error');
+    } finally {
+      setIsUploadingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    if (!isOwnerOrManager) return;
+    const updatedTemplate: StoreContractTemplate = {
+      ...contractTemplate,
+      tenantId,
+      logoUrl: '',
+    };
+    setContractTemplate(updatedTemplate);
+    await saveStoreContractTemplate(updatedTemplate);
+    showToast('Foto da loja removida do contrato.');
+  };
+
+  const handleAddClause = () => {
+    if (!isOwnerOrManager) return;
+    setContractTemplate(prev => {
+      const current = prev.clauses || [];
+      const next = [...current, createEmptyContractClause(current.length + 1)];
+      return { ...prev, clauses: renumberContractClauses(next) };
+    });
+  };
+
+  const handleRemoveClause = (idx: number) => {
+    if (!isOwnerOrManager) return;
+    setContractTemplate(prev => {
+      const filtered = (prev.clauses || []).filter((_, i) => i !== idx);
+      return { ...prev, clauses: renumberContractClauses(filtered) };
+    });
+  };
+
+  const handleMoveClause = (idx: number, direction: 'up' | 'down') => {
+    if (!isOwnerOrManager) return;
+    setContractTemplate(prev => {
+      const list = [...(prev.clauses || [])];
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= list.length) return prev;
+      const temp = list[idx];
+      list[idx] = list[targetIdx];
+      list[targetIdx] = temp;
+      return { ...prev, clauses: renumberContractClauses(list) };
+    });
+  };
+
   const handleSaveContract = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOwnerOrManager) {
@@ -127,12 +216,19 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
 
     setIsSavingContractTemplate(true);
     try {
+      const cleanedClauses = renumberContractClauses(
+        (contractTemplate.clauses || []).filter(
+          (c) => (c.title || '').trim().length > 0 || (c.text || '').trim().length > 0
+        )
+      );
       const res = await saveStoreContractTemplate({
         ...contractTemplate,
+        clauses: cleanedClauses,
         tenantId
       });
 
       if (!res.success) throw new Error(res.error || 'Erro ao salvar modelo.');
+      setContractTemplate(prev => ({ ...prev, clauses: cleanedClauses }));
       showToast('Modelo de contrato do cliente salvo com sucesso!');
     } catch (err: any) {
       showToast(err.message || 'Falha ao salvar modelo de contrato.', 'error');
@@ -523,48 +619,145 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
         </div>
 
         {/* CARD 3: MODELO E CLÁUSULAS CONTRATUAIS DO CLIENTE */}
-        <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200 shadow-sm space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black">
+        <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-7">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-5 gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#1B2B48] to-slate-800 text-emerald-400 flex items-center justify-center shadow-sm">
                 <FileText className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-black text-slate-900">Modelo de Contrato Comercial do Cliente</h3>
-                <p className="text-xs text-slate-400 font-medium">
-                  Personalize os dados da sua empresa e as cláusulas aplicadas aos contratos gerados no CRM.
+                <h3 className="text-lg font-black text-slate-900 tracking-tight">
+                  Personalização do Contrato do Cliente
+                </h3>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Configure a identidade visual da sua loja e monte as cláusulas do seu jeito para os contratos enviados após a venda.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center space-x-2">
-              <button
-                type="button"
-                onClick={() => setContractTemplate(prev => ({ ...prev, clauses: DEFAULT_CONTRACT_CLAUSES }))}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 flex items-center space-x-1.5 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Restaurar Cláusulas Padrão</span>
-              </button>
-            </div>
+            {isOwnerOrManager && (
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      (contractTemplate.clauses?.length || 0) === 0 ||
+                      window.confirm('Deseja preencher com o rascunho base de 12 cláusulas? Você poderá editar ou excluir qualquer uma depois.')
+                    ) {
+                      setContractTemplate(prev => ({
+                        ...prev,
+                        clauses: renumberContractClauses(DEFAULT_CONTRACT_CLAUSES.map(c => ({ ...c })))
+                      }));
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Usar Rascunho Sugerido</span>
+                </button>
+              </div>
+            )}
           </div>
 
-          <form onSubmit={handleSaveContract} className="space-y-6">
-            {/* Dados Empresariais */}
-            <div className="space-y-3">
-              <span className="text-xs font-black uppercase tracking-wider text-[#1B2B48] block">
-                1. Identificação da Loja no Contrato
+          <form onSubmit={handleSaveContract} className="space-y-7">
+            {/* 1. Identidade Visual (Foto / Logo da Loja do Dispositivo) */}
+            <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 via-white to-emerald-50/30 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-black uppercase tracking-wider text-[#1B2B48] flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-emerald-600" />
+                    <span>1. Foto / Logotipo da Loja no Contrato</span>
+                  </span>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Envie uma foto ou logotipo direto do seu dispositivo (PNG, JPG ou WEBP, até 5 MB). Ela aparecerá no cabeçalho do contrato digital e do PDF.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
+                <div className="w-32 h-24 rounded-2xl border-2 border-dashed border-slate-300 bg-white flex items-center justify-center overflow-hidden p-2 shrink-0 shadow-xs">
+                  {contractTemplate.logoUrl ? (
+                    <img
+                      src={contractTemplate.logoUrl}
+                      alt="Logotipo da loja"
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  ) : (
+                    <div className="text-center space-y-1">
+                      <ImageIcon className="w-6 h-6 text-slate-300 mx-auto" />
+                      <span className="text-[10px] font-bold text-slate-400 block">Sem foto</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2.5 flex-1">
+                  <input
+                    ref={logoFileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleLogoFileChange}
+                    className="hidden"
+                  />
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {isOwnerOrManager && (
+                      <button
+                        type="button"
+                        disabled={isUploadingLogo}
+                        onClick={() => logoFileInputRef.current?.click()}
+                        className="px-4 py-2.5 rounded-xl bg-[#1B2B48] hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+                      >
+                        {isUploadingLogo ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Enviando foto...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-4 h-4 text-emerald-400" />
+                            <span>{contractTemplate.logoUrl ? 'Trocar Foto do Dispositivo' : 'Adicionar Foto do Dispositivo'}</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    {isOwnerOrManager && contractTemplate.logoUrl && (
+                      <button
+                        type="button"
+                        disabled={isUploadingLogo}
+                        onClick={handleRemoveLogo}
+                        className="px-3.5 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remover Foto</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-slate-400">
+                    Dica: imagens horizontais ou quadradas com fundo transparente ou branco ficam ainda mais elegantes no cabeçalho do contrato.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Dados Empresariais */}
+            <div className="space-y-3.5">
+              <span className="text-xs font-black uppercase tracking-wider text-[#1B2B48] flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-emerald-600" />
+                <span>2. Identificação da Loja no Contrato</span>
               </span>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 <div>
                   <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Razão Social</label>
                   <input
                     type="text"
+                    disabled={!isOwnerOrManager}
                     value={contractTemplate.companyName || ''}
                     onChange={(e) => setContractTemplate(prev => ({ ...prev, companyName: e.target.value }))}
                     placeholder="Ex: Marcenaria Arte Moderna Ltda"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:border-emerald-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 bg-slate-50/40 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none transition-all disabled:opacity-60"
                   />
                 </div>
 
@@ -572,10 +765,11 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Nome Fantasia</label>
                   <input
                     type="text"
+                    disabled={!isOwnerOrManager}
                     value={contractTemplate.tradeName || ''}
                     onChange={(e) => setContractTemplate(prev => ({ ...prev, tradeName: e.target.value }))}
                     placeholder="Ex: Arte Moderna Planejados"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:border-emerald-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 bg-slate-50/40 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none transition-all disabled:opacity-60"
                   />
                 </div>
 
@@ -583,10 +777,11 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">CNPJ</label>
                   <input
                     type="text"
+                    disabled={!isOwnerOrManager}
                     value={contractTemplate.cnpj || ''}
                     onChange={(e) => setContractTemplate(prev => ({ ...prev, cnpj: e.target.value }))}
                     placeholder="00.000.000/0001-00"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:border-emerald-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 bg-slate-50/40 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none transition-all disabled:opacity-60"
                   />
                 </div>
 
@@ -594,10 +789,11 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Telefone Comercial</label>
                   <input
                     type="text"
+                    disabled={!isOwnerOrManager}
                     value={contractTemplate.phone || ''}
                     onChange={(e) => setContractTemplate(prev => ({ ...prev, phone: e.target.value }))}
                     placeholder="(11) 99999-9999"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:border-emerald-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 bg-slate-50/40 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none transition-all disabled:opacity-60"
                   />
                 </div>
 
@@ -605,10 +801,11 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">E-mail Comercial</label>
                   <input
                     type="email"
+                    disabled={!isOwnerOrManager}
                     value={contractTemplate.email || ''}
                     onChange={(e) => setContractTemplate(prev => ({ ...prev, email: e.target.value }))}
                     placeholder="contato@sualoja.com.br"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:border-emerald-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 bg-slate-50/40 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none transition-all disabled:opacity-60"
                   />
                 </div>
 
@@ -618,9 +815,10 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                     type="number"
                     min="1"
                     max="180"
+                    disabled={!isOwnerOrManager}
                     value={contractTemplate.defaultDeliveryDays || 45}
                     onChange={(e) => setContractTemplate(prev => ({ ...prev, defaultDeliveryDays: parseInt(e.target.value) || 45 }))}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:border-emerald-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 bg-slate-50/40 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none transition-all disabled:opacity-60"
                   />
                 </div>
 
@@ -628,61 +826,175 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Endereço Comercial Completo</label>
                   <input
                     type="text"
+                    disabled={!isOwnerOrManager}
                     value={contractTemplate.address || ''}
                     onChange={(e) => setContractTemplate(prev => ({ ...prev, address: e.target.value }))}
                     placeholder="Rua, número, complemento, bairro, cidade - UF, CEP"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:border-emerald-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 bg-slate-50/40 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none transition-all disabled:opacity-60"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Cláusulas Contratuais */}
-            <div className="space-y-3 pt-3 border-t border-slate-100">
-              <span className="text-xs font-black uppercase tracking-wider text-[#1B2B48] block">
-                2. Cláusulas e Termos do Contrato ({contractTemplate.clauses?.length || 12} Cláusulas)
-              </span>
-
-              <div className="space-y-3 max-h-96 overflow-y-auto pr-2">
-                {(contractTemplate.clauses || []).map((clause, idx) => (
-                  <div key={clause.id || idx} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                    <span className="font-extrabold text-xs text-[#1B2B48] block">
-                      {clause.number} - {clause.title}
+            {/* 3. Cláusulas Personalizadas da Loja */}
+            <div className="space-y-4 pt-5 border-t border-slate-100">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="text-xs font-black uppercase tracking-wider text-[#1B2B48] flex items-center gap-2">
+                    <span>3. Cláusulas Personalizadas do Contrato</span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-black border border-slate-200">
+                      {(contractTemplate.clauses || []).length} {(contractTemplate.clauses || []).length === 1 ? 'cláusula' : 'cláusulas'}
                     </span>
-                    <textarea
-                      rows={2}
-                      value={clause.text}
-                      onChange={(e) => {
-                        const updated = [...(contractTemplate.clauses || [])];
-                        updated[idx] = { ...updated[idx], text: e.target.value };
-                        setContractTemplate(prev => ({ ...prev, clauses: updated }));
-                      }}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-normal text-slate-800 bg-white focus:border-emerald-600 outline-none"
-                    />
-                  </div>
-                ))}
+                  </span>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Crie, edite o título e o conteúdo, reordene ou remova cláusulas livremente conforme a política jurídica da sua loja.
+                  </p>
+                </div>
+
+                {isOwnerOrManager && (
+                  <button
+                    type="button"
+                    onClick={handleAddClause}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer self-start sm:self-auto"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Adicionar Cláusula</span>
+                  </button>
+                )}
               </div>
+
+              {(contractTemplate.clauses || []).length === 0 ? (
+                <div className="p-8 sm:p-10 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/60 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-center mx-auto text-slate-400">
+                    <FileText className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1 max-w-md mx-auto">
+                    <h4 className="text-sm font-black text-slate-800">Nenhuma cláusula cadastrada ainda</h4>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      O contrato da sua loja começa em branco para que você monte exatamente os termos que deseja apresentar aos seus clientes, com título e conteúdo livres.
+                    </p>
+                  </div>
+                  {isOwnerOrManager && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={handleAddClause}
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#1B2B48] hover:bg-slate-800 text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4 text-emerald-400" />
+                        <span>Adicionar Primeira Cláusula</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  {(contractTemplate.clauses || []).map((clause, idx) => (
+                    <div
+                      key={clause.id || idx}
+                      className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 border border-slate-200 hover:border-slate-300 transition-colors space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-1">
+                          <span className="px-2.5 py-1 rounded-lg bg-[#1B2B48] text-white text-[10px] font-black uppercase tracking-wider shrink-0">
+                            {clause.number || `CLÁUSULA ${idx + 1}ª`}
+                          </span>
+                          <input
+                            type="text"
+                            disabled={!isOwnerOrManager}
+                            value={clause.title || ''}
+                            onChange={(e) => {
+                              const updated = [...(contractTemplate.clauses || [])];
+                              updated[idx] = { ...updated[idx], title: e.target.value };
+                              setContractTemplate(prev => ({ ...prev, clauses: updated }));
+                            }}
+                            placeholder="Título da cláusula (ex: Do Objeto e Projeto Técnico)"
+                            className="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none disabled:opacity-60"
+                          />
+                        </div>
+
+                        {isOwnerOrManager && (
+                          <div className="flex items-center gap-1 self-end sm:self-auto">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveClause(idx, 'up')}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white border border-transparent hover:border-slate-200 disabled:opacity-30 transition-colors cursor-pointer"
+                              title="Mover para cima"
+                            >
+                              <ChevronUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === (contractTemplate.clauses || []).length - 1}
+                              onClick={() => handleMoveClause(idx, 'down')}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white border border-transparent hover:border-slate-200 disabled:opacity-30 transition-colors cursor-pointer"
+                              title="Mover para baixo"
+                            >
+                              <ChevronDown className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveClause(idx)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                              title="Remover cláusula"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <textarea
+                        rows={3}
+                        disabled={!isOwnerOrManager}
+                        value={clause.text || ''}
+                        onChange={(e) => {
+                          const updated = [...(contractTemplate.clauses || [])];
+                          updated[idx] = { ...updated[idx], text: e.target.value };
+                          setContractTemplate(prev => ({ ...prev, clauses: updated }));
+                        }}
+                        placeholder="Digite o conteúdo completo desta cláusula..."
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed font-normal text-slate-800 bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none disabled:opacity-60"
+                      />
+                    </div>
+                  ))}
+
+                  {isOwnerOrManager && (
+                    <button
+                      type="button"
+                      onClick={handleAddClause}
+                      className="w-full py-3 rounded-2xl border-2 border-dashed border-slate-300 hover:border-emerald-500 hover:bg-emerald-50/40 text-slate-600 hover:text-emerald-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Adicionar Nova Cláusula</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="flex justify-end pt-3 border-t border-slate-100">
-              <button
-                type="submit"
-                disabled={isSavingContractTemplate}
-                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black flex items-center space-x-1.5 shadow-md shadow-emerald-700/20 transition-colors cursor-pointer"
-              >
-                {isSavingContractTemplate ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Salvando Modelo...</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Salvar Modelo de Contrato</span>
-                  </>
-                )}
-              </button>
-            </div>
+            {isOwnerOrManager && (
+              <div className="flex justify-end pt-4 border-t border-slate-100">
+                <button
+                  type="submit"
+                  disabled={isSavingContractTemplate}
+                  className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black flex items-center space-x-2 shadow-md shadow-emerald-700/20 transition-colors cursor-pointer"
+                >
+                  {isSavingContractTemplate ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Salvando Modelo...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4" />
+                      <span>Salvar Modelo de Contrato</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </form>
         </div>
       </div>

@@ -24,7 +24,14 @@ import {
   MapPin,
   Phone,
   Mail,
-  User
+  User,
+  Plus,
+  Trash2,
+  ChevronUp,
+  ChevronDown,
+  Upload,
+  Image as ImageIcon,
+  MessageSquare
 } from 'lucide-react';
 import { Order, StoreContractTemplate, ContractClause, PaymentAllocation } from '../../types';
 import { 
@@ -34,7 +41,9 @@ import {
   getContractSigningUrl, 
   generateContractQrCodeDataUrl,
   saveOrderContractVersion,
-  DEFAULT_CONTRACT_CLAUSES,
+  uploadStoreContractLogo,
+  createEmptyContractClause,
+  renumberContractClauses,
   formatBusinessDays
 } from '../../lib/customerContractService';
 import { STORE_ID_TO_TENANT_UUID } from '../../lib/crmService';
@@ -56,7 +65,7 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'preview' | 'sign_digital' | 'edit_clauses'>('preview');
   const [template, setTemplate] = useState<StoreContractTemplate | null>(null);
-  const [editableClauses, setEditableClauses] = useState<ContractClause[]>(DEFAULT_CONTRACT_CLAUSES);
+  const [editableClauses, setEditableClauses] = useState<ContractClause[]>([]);
   const [loading, setLoading] = useState(true);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [signingUrl, setSigningUrl] = useState<string>('');
@@ -71,6 +80,8 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
   const [storeAddress, setStoreAddress] = useState('');
   const [storePhone, setStorePhone] = useState('');
   const [storeEmail, setStoreEmail] = useState('');
+  const [storeLogoUrl, setStoreLogoUrl] = useState('');
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [storeDeliveryDays, setStoreDeliveryDays] = useState(45);
   const [orderNotes, setOrderNotes] = useState('');
   const [isSavingVersion, setIsSavingVersion] = useState(false);
@@ -86,18 +97,30 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
     if (isOpen) {
       setLoading(true);
       fetchStoreContractTemplate(tenantId).then(async (tpl) => {
+        const currentSnap = (order as any)?.contract_snapshot || (order as any)?.contractSnapshot;
+        const resolvedClauses = Array.isArray(currentSnap?.clauses) && currentSnap.clauses.length > 0
+          ? currentSnap.clauses
+          : (Array.isArray(tpl.clauses) ? tpl.clauses : []);
+
         setTemplate(tpl);
-        setEditableClauses(tpl.clauses && tpl.clauses.length > 0 ? tpl.clauses : DEFAULT_CONTRACT_CLAUSES);
+        setEditableClauses(resolvedClauses);
 
         // Preenche campos de edição
-        setStoreCompanyName(tpl.companyName || '');
-        setStoreTradeName(tpl.tradeName || tpl.companyName || '');
-        setStoreCnpj(tpl.cnpj || '');
-        setStoreAddress(tpl.address || '');
-        setStorePhone(tpl.phone || '');
-        setStoreEmail(tpl.email || '');
+        setStoreCompanyName(tpl.companyName || currentSnap?.contractor?.companyName || '');
+        setStoreTradeName(tpl.tradeName || tpl.companyName || currentSnap?.contractor?.tradeName || '');
+        setStoreCnpj(tpl.cnpj || currentSnap?.contractor?.cnpj || '');
+        setStoreAddress(tpl.address || currentSnap?.contractor?.address || '');
+        setStorePhone(tpl.phone || currentSnap?.contractor?.phone || '');
+        setStoreEmail(tpl.email || currentSnap?.contractor?.email || '');
+        setStoreLogoUrl(tpl.logoUrl || currentSnap?.contractor?.logoUrl || '');
         setStoreDeliveryDays(tpl.defaultDeliveryDays || 45);
-        setOrderNotes((order as any)?.orderNotes || (order as any)?.order_notes || (order as any)?.commercialProposal?.observations || '');
+        setOrderNotes(
+          currentSnap?.delivery?.observations ||
+          (order as any)?.orderNotes ||
+          (order as any)?.order_notes ||
+          (order as any)?.commercialProposal?.observations ||
+          ''
+        );
 
         const url = getContractSigningUrl(contractToken);
         setSigningUrl(url);
@@ -157,12 +180,25 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
+  const buildEffectiveTemplate = (): StoreContractTemplate => ({
+    tenantId,
+    companyName: storeCompanyName || template?.companyName || '',
+    tradeName: storeTradeName || storeCompanyName || template?.tradeName || '',
+    cnpj: storeCnpj || template?.cnpj || '',
+    address: storeAddress || template?.address || '',
+    phone: storePhone || template?.phone || '',
+    email: storeEmail || template?.email || '',
+    logoUrl: storeLogoUrl || template?.logoUrl || '',
+    defaultDeliveryDays: Number(storeDeliveryDays) || template?.defaultDeliveryDays || 45,
+    clauses: renumberContractClauses(editableClauses),
+  });
+
   const handleDownloadPdf = async () => {
     try {
       setIsExporting(true);
       await downloadContractPdf({
-        order,
-        template: template ? { ...template, clauses: editableClauses } : undefined,
+        order: { ...order, orderNotes: orderNotes.trim() } as any,
+        template: buildEffectiveTemplate(),
         lead,
         signingUrl,
         qrCodeDataUrl: qrCodeUrl
@@ -176,8 +212,8 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
     try {
       setIsExporting(true);
       const blob = await generateContractPdfBlob({
-        order,
-        template: template ? { ...template, clauses: editableClauses } : undefined,
+        order: { ...order, orderNotes: orderNotes.trim() } as any,
+        template: buildEffectiveTemplate(),
         lead,
         signingUrl,
         qrCodeDataUrl: qrCodeUrl
@@ -193,6 +229,42 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
     }
   };
 
+  const handleModalLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingLogo(true);
+    setSaveErrorMsg(null);
+    const res = await uploadStoreContractLogo(tenantId, file);
+    setIsUploadingLogo(false);
+    if (!res.success || !res.url) {
+      setSaveErrorMsg(res.error || 'Erro ao enviar foto da loja.');
+      return;
+    }
+    setStoreLogoUrl(res.url);
+    setTemplate((prev) => prev ? { ...prev, logoUrl: res.url } : null);
+  };
+
+  const handleAddModalClause = () => {
+    setEditableClauses((prev) => renumberContractClauses([...prev, createEmptyContractClause(prev.length + 1)]));
+  };
+
+  const handleRemoveModalClause = (idx: number) => {
+    setEditableClauses((prev) => renumberContractClauses(prev.filter((_, i) => i !== idx)));
+  };
+
+  const handleMoveModalClause = (idx: number, direction: 'up' | 'down') => {
+    setEditableClauses((prev) => {
+      const list = [...prev];
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= list.length) return prev;
+      const temp = list[idx];
+      list[idx] = list[targetIdx];
+      list[targetIdx] = temp;
+      return renumberContractClauses(list);
+    });
+  };
+
   const handleSaveContractVersion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orderId) {
@@ -204,8 +276,12 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
     setSaveSuccessMsg(null);
     setSaveErrorMsg(null);
 
+    const normalizedClauses = renumberContractClauses(
+      editableClauses.filter((c) => (c.title || '').trim().length > 0 || (c.text || '').trim().length > 0)
+    );
+
     const res = await saveOrderContractVersion(orderId, {
-      clauses: editableClauses,
+      clauses: normalizedClauses,
       storeData: {
         companyName: storeCompanyName.trim() || template?.companyName,
         tradeName: storeTradeName.trim() || storeCompanyName.trim() || template?.tradeName,
@@ -213,6 +289,7 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
         address: storeAddress.trim(),
         phone: storePhone.trim(),
         email: storeEmail.trim(),
+        logoUrl: storeLogoUrl.trim(),
         defaultDeliveryDays: Number(storeDeliveryDays) || 45
       },
       orderNotes: orderNotes.trim()
@@ -223,6 +300,7 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
     if (!res.success) {
       setSaveErrorMsg(res.error || 'Erro ao consolidar versão contratual.');
     } else {
+      setEditableClauses(normalizedClauses);
       setSaveSuccessMsg(`Versão v${res.contractVersion || 1} consolidada com sucesso no Supabase!`);
       // Atualizar template local
       setTemplate((prev) => prev ? ({
@@ -233,8 +311,9 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
         address: storeAddress,
         phone: storePhone,
         email: storeEmail,
+        logoUrl: storeLogoUrl,
         defaultDeliveryDays: Number(storeDeliveryDays) || 45,
-        clauses: editableClauses
+        clauses: normalizedClauses
       }) : null);
 
       if (onContractIssued) {
@@ -389,24 +468,35 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
 
                   {/* Espelho Integral do Contrato Comercial */}
                   <div className="border border-slate-300 rounded-2xl bg-white p-6 sm:p-8 shadow-xs space-y-6 max-w-3xl mx-auto">
-                    {/* Header */}
-                    <div className="border-b border-slate-200 pb-4 flex justify-between items-start">
-                      <div>
-                        <h2 className="text-base font-black text-[#1B2B48] uppercase tracking-wide">
-                          {storeTradeName || storeCompanyName || template?.tradeName || template?.companyName || 'Móveis Planejados'}
-                        </h2>
-                        <p className="text-[11px] text-slate-500">
-                          CNPJ: {storeCnpj || template?.cnpj || 'Não informado'} • {storeAddress || template?.address || 'Endereço da loja'}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {[storePhone || template?.phone, storeEmail || template?.email].filter(Boolean).join(' • ')} • Vendedor: <strong>{sellerName}</strong>
-                        </p>
+                    {/* Header com Logo da Loja e espaçamento limpo */}
+                    <div className="border-b-2 border-slate-200 pb-5 flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4">
+                      <div className="flex items-start gap-4 min-w-0 flex-1">
+                        {(storeLogoUrl || template?.logoUrl) && (
+                          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                            <img
+                              src={storeLogoUrl || template?.logoUrl}
+                              alt="Logo da loja"
+                              className="max-w-full max-h-full object-contain"
+                            />
+                          </div>
+                        )}
+                        <div className="min-w-0 space-y-1">
+                          <h2 className="text-base font-black text-[#1B2B48] uppercase tracking-wide break-words">
+                            {storeTradeName || storeCompanyName || template?.tradeName || template?.companyName || 'Móveis Planejados'}
+                          </h2>
+                          <p className="text-[11px] text-slate-500 break-words leading-relaxed">
+                            CNPJ: {storeCnpj || template?.cnpj || 'Não informado'} • {storeAddress || template?.address || 'Endereço da loja'}
+                          </p>
+                          <p className="text-[11px] text-slate-500 break-words">
+                            {[storePhone || template?.phone, storeEmail || template?.email].filter(Boolean).join(' • ') || 'Contato não informado'} • Vendedor: <strong className="text-slate-700">{sellerName}</strong>
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-right">
+                      <div className="sm:text-right shrink-0 bg-slate-50 sm:bg-transparent p-3 sm:p-0 rounded-xl border sm:border-0 border-slate-200">
                         <span className="text-[10px] font-bold text-slate-400 uppercase block">Contrato Pedido</span>
-                        <span className="text-sm font-black text-[#1B2B48]">{orderNum}</span>
+                        <span className="text-sm font-black text-[#1B2B48] block">{orderNum}</span>
                         <span className="text-[10px] text-slate-400 block mt-0.5">
-                          {new Date().toLocaleDateString('pt-BR')}
+                          Emissão: {new Date().toLocaleDateString('pt-BR')}
                         </span>
                       </div>
                     </div>
@@ -527,15 +617,42 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
 
                     {/* Cláusulas Preview */}
                     <div className="space-y-3 pt-2">
-                      <h4 className="text-xs font-black uppercase text-[#1B2B48]">4. Cláusulas Gerais ({editableClauses.length})</h4>
-                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1 text-[11px] text-slate-600 border border-slate-200 p-3 rounded-xl bg-slate-50">
-                        {editableClauses.map((c, i) => (
-                          <div key={i} className="space-y-0.5">
-                            <span className="font-bold text-slate-800 block">{c.number} - {c.title}</span>
-                            <p className="text-justify leading-relaxed">{c.text}</p>
-                          </div>
-                        ))}
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-black uppercase text-[#1B2B48]">
+                          4. Cláusulas Contratuais ({editableClauses.length})
+                        </h4>
+                        {!isAlreadySigned && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('edit_clauses')}
+                            className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 underline cursor-pointer"
+                          >
+                            Editar / Adicionar Cláusulas
+                          </button>
+                        )}
                       </div>
+
+                      {editableClauses.length === 0 ? (
+                        <div className="p-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center space-y-1.5">
+                          <p className="text-xs font-bold text-slate-700">
+                            Nenhuma cláusula adicional cadastrada neste contrato.
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Você pode adicionar cláusulas personalizadas para sua loja nas Configurações ou para este pedido na aba "Revisar Dados da Loja & Cláusulas".
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3 text-[11px] text-slate-700 border border-slate-200 p-4 rounded-xl bg-slate-50 divide-y divide-slate-200/80">
+                          {editableClauses.map((c, i) => (
+                            <div key={c.id || i} className={`space-y-1 ${i > 0 ? 'pt-3' : ''}`}>
+                              <span className="font-extrabold text-slate-900 block break-words">
+                                {c.number || `CLÁUSULA ${i + 1}ª`}{c.title ? ` — ${c.title}` : ''}
+                              </span>
+                              <p className="text-justify leading-relaxed whitespace-pre-line break-words text-slate-600">{c.text}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -659,6 +776,41 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
                       <h4 className="text-xs font-black uppercase">Dados Cadastrais da Loja no Contrato</h4>
                     </div>
 
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-3.5 rounded-xl bg-white border border-slate-200">
+                      <div className="w-20 h-16 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center p-1.5 overflow-hidden shrink-0">
+                        {storeLogoUrl ? (
+                          <img src={storeLogoUrl} alt="Logo" className="max-w-full max-h-full object-contain" />
+                        ) : (
+                          <ImageIcon className="w-5 h-5 text-slate-300" />
+                        )}
+                      </div>
+                      <div className="flex-1 space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase text-slate-600 block">Foto / Logotipo da Loja no Contrato</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="px-3 py-1.5 rounded-lg bg-[#1B2B48] hover:bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                            {isUploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-emerald-400" />}
+                            <span>{isUploadingLogo ? 'Enviando...' : (storeLogoUrl ? 'Trocar Foto do Dispositivo' : 'Escolher Foto do Dispositivo')}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={handleModalLogoUpload}
+                              className="hidden"
+                              disabled={isUploadingLogo}
+                            />
+                          </label>
+                          {storeLogoUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setStoreLogoUrl('')}
+                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
+                            >
+                              Remover
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <div>
                         <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Razão Social *</label>
@@ -747,43 +899,104 @@ export const CustomerContractModal: React.FC<CustomerContractModalProps> = ({
                     />
                   </div>
 
-                  {/* Seção 3: Cláusulas */}
+                  {/* Seção 3: Cláusulas Livres */}
                   <div className="space-y-4">
-                    <div className="flex justify-between items-center">
+                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                       <div>
-                        <h3 className="text-sm font-black text-[#1B2B48]">Cláusulas do Contrato deste Pedido</h3>
+                        <h3 className="text-sm font-black text-[#1B2B48]">
+                          Cláusulas do Contrato deste Pedido ({editableClauses.length})
+                        </h3>
                         <p className="text-xs text-slate-500">
-                          Edite os textos das cláusulas para este pedido ou restaure o modelo padrão.
+                          Adicione novas cláusulas, edite o título e o conteúdo ou remova cláusulas livremente.
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setEditableClauses(DEFAULT_CONTRACT_CLAUSES)}
-                        className="text-xs text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                        onClick={handleAddModalClause}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
                       >
-                        Restaurar padrão
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Adicionar Cláusula</span>
                       </button>
                     </div>
 
-                    <div className="space-y-3">
-                      {editableClauses.map((clause, idx) => (
-                        <div key={clause.id || idx} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-xs text-[#1B2B48]">{clause.number} - {clause.title}</span>
+                    {editableClauses.length === 0 ? (
+                      <div className="p-6 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-center space-y-2">
+                        <p className="text-xs font-bold text-slate-700">Nenhuma cláusula adicionada neste contrato.</p>
+                        <button
+                          type="button"
+                          onClick={handleAddModalClause}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B2B48] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Adicionar Primeira Cláusula</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {editableClauses.map((clause, idx) => (
+                          <div key={clause.id || idx} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 flex-1">
+                                <span className="px-2 py-0.5 rounded-md bg-[#1B2B48] text-white text-[10px] font-black uppercase shrink-0">
+                                  {clause.number || `CLÁUSULA ${idx + 1}ª`}
+                                </span>
+                                <input
+                                  type="text"
+                                  value={clause.title || ''}
+                                  onChange={(e) => {
+                                    const updated = [...editableClauses];
+                                    updated[idx] = { ...updated[idx], title: e.target.value };
+                                    setEditableClauses(updated);
+                                  }}
+                                  placeholder="Título da cláusula..."
+                                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                              </div>
+                              <div className="flex items-center gap-1 self-end sm:self-auto">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveModalClause(idx, 'up')}
+                                  className="p-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white disabled:opacity-30 cursor-pointer"
+                                  title="Mover para cima"
+                                >
+                                  <ChevronUp className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === editableClauses.length - 1}
+                                  onClick={() => handleMoveModalClause(idx, 'down')}
+                                  className="p-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white disabled:opacity-30 cursor-pointer"
+                                  title="Mover para baixo"
+                                >
+                                  <ChevronDown className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveModalClause(idx)}
+                                  className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  title="Remover cláusula"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                            <textarea
+                              rows={3}
+                              value={clause.text || ''}
+                              onChange={(e) => {
+                                const updated = [...editableClauses];
+                                updated[idx] = { ...updated[idx], text: e.target.value };
+                                setEditableClauses(updated);
+                              }}
+                              placeholder="Conteúdo da cláusula..."
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
                           </div>
-                          <textarea
-                            rows={3}
-                            value={clause.text}
-                            onChange={(e) => {
-                              const updated = [...editableClauses];
-                              updated[idx] = { ...updated[idx], text: e.target.value };
-                              setEditableClauses(updated);
-                            }}
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                          />
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Botão de Salvar Snapshot */}

@@ -127,25 +127,164 @@ export async function computeContractIntegrityHash(payload: string): Promise<str
   return Math.abs(hash).toString(16).padStart(16, '0').toUpperCase().repeat(4).slice(0, 64);
 }
 
+export const MAX_STORE_LOGO_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
+export const ALLOWED_STORE_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+
+/**
+ * Renumera automaticamente uma lista de cláusulas (CLÁUSULA 1ª, CLÁUSULA 2ª, ...).
+ */
+export function renumberContractClauses(clauses: ContractClause[]): ContractClause[] {
+  return clauses.map((clause, index) => ({
+    ...clause,
+    id: clause.id || `clause-${Date.now()}-${index + 1}`,
+    number: `CLÁUSULA ${index + 1}ª`,
+  }));
+}
+
+/**
+ * Cria uma nova cláusula em branco pronta para personalização pelo lojista.
+ */
+export function createEmptyContractClause(nextIndex: number): ContractClause {
+  return {
+    id: `clause-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    number: `CLÁUSULA ${nextIndex}ª`,
+    title: '',
+    text: '',
+  };
+}
+
+/**
+ * Faz upload da foto/logo da loja diretamente do dispositivo para o bucket público `store-logos`.
+ */
+export async function uploadStoreContractLogo(
+  tenantId: string,
+  file: File
+): Promise<{ success: boolean; url?: string; error?: string }> {
+  if (!tenantId) {
+    return { success: false, error: 'Identificador da loja ausente.' };
+  }
+  if (!file) {
+    return { success: false, error: 'Nenhum arquivo de imagem selecionado.' };
+  }
+  if (!ALLOWED_STORE_LOGO_TYPES.includes(file.type)) {
+    return { success: false, error: 'Formato inválido. Selecione uma imagem PNG, JPG ou WEBP do seu dispositivo.' };
+  }
+  if (file.size > MAX_STORE_LOGO_SIZE_BYTES) {
+    return { success: false, error: 'A imagem deve ter no máximo 5 MB.' };
+  }
+
+  try {
+    const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+    const filePath = `${tenantId}/logo-${Date.now()}.${ext}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('store-logos')
+      .upload(filePath, file, {
+        contentType: file.type,
+        upsert: true,
+        cacheControl: '3600',
+      });
+
+    if (uploadError) {
+      console.error('[customerContractService] Erro no upload da logo da loja:', uploadError);
+      return { success: false, error: uploadError.message || 'Não foi possível enviar a imagem.' };
+    }
+
+    const { data: publicData } = supabase.storage
+      .from('store-logos')
+      .getPublicUrl(filePath);
+
+    if (!publicData?.publicUrl) {
+      return { success: false, error: 'Upload concluído, mas não foi possível gerar a URL da imagem.' };
+    }
+
+    return { success: true, url: publicData.publicUrl };
+  } catch (err: any) {
+    console.error('[customerContractService] Exceção no upload da logo:', err);
+    return { success: false, error: err?.message || 'Erro inesperado ao enviar a foto da loja.' };
+  }
+}
+
+/**
+ * Converte uma URL de imagem (pública ou dataURL) em DataURL + dimensões para uso seguro no jsPDF.
+ */
+async function loadLogoForPdf(
+  logoUrl?: string
+): Promise<{ dataUrl: string; format: 'PNG' | 'JPEG'; width: number; height: number } | null> {
+  if (!logoUrl || typeof window === 'undefined' || typeof Image === 'undefined') {
+    return null;
+  }
+
+  try {
+    let sourceDataUrl = logoUrl;
+    if (!logoUrl.startsWith('data:image/')) {
+      const response = await fetch(logoUrl, { mode: 'cors' });
+      if (!response.ok) return null;
+      const blob = await response.blob();
+      sourceDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    if (!sourceDataUrl.startsWith('data:image/')) return null;
+
+    const dims = await new Promise<{ width: number; height: number; pngDataUrl: string }>((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const w = img.naturalWidth || img.width || 100;
+        const h = img.naturalHeight || img.height || 100;
+        // Normaliza WEBP/PNG/JPG via canvas para PNG compatível com jsPDF
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve({ width: w, height: h, pngDataUrl: sourceDataUrl });
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        resolve({ width: w, height: h, pngDataUrl: canvas.toDataURL('image/png') });
+      };
+      img.onerror = reject;
+      img.src = sourceDataUrl;
+    });
+
+    return {
+      dataUrl: dims.pngDataUrl,
+      format: 'PNG',
+      width: dims.width,
+      height: dims.height,
+    };
+  } catch (err) {
+    console.warn('[customerContractService] Não foi possível embutir a logo no PDF:', err);
+    return null;
+  }
+}
+
 /**
  * Busca ou inicializa o modelo de contrato da loja parceira no Supabase.
+ * Novas lojas iniciam com cláusulas em branco ([]) para personalização livre.
  */
 export async function fetchStoreContractTemplate(tenantId: string): Promise<StoreContractTemplate> {
-  const defaultTemplate: StoreContractTemplate = {
+  const emptyTemplate: StoreContractTemplate = {
     tenantId,
-    companyName: 'Loja Parceira Planeja Fácil',
-    tradeName: 'Móveis Planejados & Interiores',
+    companyName: '',
+    tradeName: '',
     cnpj: '',
     address: '',
     phone: '',
     email: '',
     logoUrl: '',
     defaultDeliveryDays: 45,
-    clauses: DEFAULT_CONTRACT_CLAUSES,
-    generalConditions: 'Contrato padrão de fornecimento de móveis planejados sob medida.'
+    clauses: [],
+    generalConditions: ''
   };
 
-  if (!tenantId) return defaultTemplate;
+  if (!tenantId) return emptyTemplate;
 
   try {
     const { data, error } = await supabase
@@ -155,25 +294,25 @@ export async function fetchStoreContractTemplate(tenantId: string): Promise<Stor
       .maybeSingle();
 
     if (error || !data) {
-      return defaultTemplate;
+      return emptyTemplate;
     }
 
     return {
       tenantId: data.tenant_id,
-      companyName: data.company_name || defaultTemplate.companyName,
-      tradeName: data.trade_name || defaultTemplate.tradeName,
+      companyName: data.company_name || '',
+      tradeName: data.trade_name || '',
       cnpj: data.cnpj || '',
       address: data.address || '',
       phone: data.phone || '',
       email: data.email || '',
       logoUrl: data.logo_url || '',
       defaultDeliveryDays: data.default_delivery_days || 45,
-      clauses: Array.isArray(data.clauses) && data.clauses.length > 0 ? data.clauses : DEFAULT_CONTRACT_CLAUSES,
-      generalConditions: data.general_conditions || defaultTemplate.generalConditions
+      clauses: Array.isArray(data.clauses) ? data.clauses : [],
+      generalConditions: data.general_conditions || ''
     };
   } catch (err) {
     console.warn('[customerContractService] Erro ao carregar template da loja:', err);
-    return defaultTemplate;
+    return emptyTemplate;
   }
 }
 
@@ -182,17 +321,21 @@ export async function fetchStoreContractTemplate(tenantId: string): Promise<Stor
  */
 export async function saveStoreContractTemplate(template: StoreContractTemplate): Promise<{ success: boolean; error?: string }> {
   try {
+    const normalizedClauses = Array.isArray(template.clauses)
+      ? renumberContractClauses(template.clauses)
+      : [];
+
     const payload = {
       tenant_id: template.tenantId,
-      company_name: template.companyName,
-      trade_name: template.tradeName,
-      cnpj: template.cnpj,
-      address: template.address,
-      phone: template.phone,
-      email: template.email,
-      logo_url: template.logoUrl,
+      company_name: template.companyName || '',
+      trade_name: template.tradeName || '',
+      cnpj: template.cnpj || '',
+      address: template.address || '',
+      phone: template.phone || '',
+      email: template.email || '',
+      logo_url: template.logoUrl || '',
       default_delivery_days: template.defaultDeliveryDays || 45,
-      clauses: template.clauses || DEFAULT_CONTRACT_CLAUSES,
+      clauses: normalizedClauses,
       general_conditions: template.generalConditions || null,
       updated_at: new Date().toISOString()
     };
@@ -298,6 +441,7 @@ export async function generateContractPdfDoc(params: ContractPdfParams): Promise
   const snapshot = (order as any)?.contract_snapshot || (order as any)?.contractSnapshot;
 
   const storeName = snapshot?.contractor?.tradeName || snapshot?.contractor?.companyName || template?.tradeName || template?.companyName || 'Móveis Planejados';
+  const storeLogoUrl = snapshot?.contractor?.logoUrl || template?.logoUrl || '';
   const storeCnpj = snapshot?.contractor?.cnpj || template?.cnpj || 'Não informado';
   const storeAddress = snapshot?.contractor?.address || template?.address || 'Endereço da Loja';
   const storeSeller = snapshot?.contractor?.sellerName || (order as any)?.sellerName || (order as any)?.seller_name || 'Consultor Comercial';
@@ -361,34 +505,94 @@ export async function generateContractPdfDoc(params: ContractPdfParams): Promise
     }
   };
 
-  // --- CABEÇALHO DA LOJA ---
-  doc.setFillColor(27, 43, 72); // #1B2B48
-  doc.rect(10, y, 190, 24, 'F');
+  // --- CABEÇALHO DA LOJA (Com suporte a Logo e quebra de linha anti-sobreposição) ---
+  const loadedLogo = await loadLogoForPdf(storeLogoUrl);
+  const textStartX = loadedLogo ? 40 : 15;
+  const maxStoreTextWidth = loadedLogo ? 96 : 120;
 
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  const storeNameLines: string[] = doc.splitTextToSize(storeName.toUpperCase(), maxStoreTextWidth);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  const storeAddrLines: string[] = doc.splitTextToSize(`CNPJ: ${storeCnpj} | ${storeAddress}`, maxStoreTextWidth);
+  const storeContactLines: string[] = doc.splitTextToSize(`Contato: ${storeContact} • Vendedor: ${storeSeller}`, maxStoreTextWidth);
+
+  const headerTextHeight = (storeNameLines.length * 4.5) + (storeAddrLines.length * 3.4) + (storeContactLines.length * 3.4) + 7;
+  const headerHeight = Math.max(26, headerTextHeight);
+
+  doc.setFillColor(27, 43, 72); // #1B2B48
+  doc.roundedRect(10, y, 190, headerHeight, 2, 2, 'F');
+
+  if (loadedLogo) {
+    try {
+      const boxSize = 20;
+      const boxX = 14;
+      const boxY = y + (headerHeight - boxSize) / 2;
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(boxX, boxY, boxSize, boxSize, 1.5, 1.5, 'F');
+
+      const maxImgW = boxSize - 2.4;
+      const maxImgH = boxSize - 2.4;
+      const ratio = Math.min(maxImgW / loadedLogo.width, maxImgH / loadedLogo.height);
+      const drawW = loadedLogo.width * ratio;
+      const drawH = loadedLogo.height * ratio;
+      const drawX = boxX + (boxSize - drawW) / 2;
+      const drawY = boxY + (boxSize - drawH) / 2;
+      doc.addImage(loadedLogo.dataUrl, loadedLogo.format, drawX, drawY, drawW, drawH);
+    } catch (e) {
+      console.warn('Erro ao desenhar logo no cabeçalho do PDF:', e);
+    }
+  }
+
+  let headerCurY = y + 6.5;
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text(storeName.toUpperCase(), 15, y + 7);
+  doc.setFontSize(11);
+  for (const line of storeNameLines) {
+    doc.text(line, textStartX, headerCurY);
+    headerCurY += 4.5;
+  }
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.text(`CNPJ: ${storeCnpj} | ${storeAddress}`, 15, y + 12);
-  doc.text(`Contato: ${storeContact} • Vendedor Responsável: ${storeSeller}`, 15, y + 16.5);
+  doc.setFontSize(7.2);
+  doc.setTextColor(226, 232, 240);
+  for (const line of storeAddrLines) {
+    doc.text(line, textStartX, headerCurY);
+    headerCurY += 3.4;
+  }
+  for (const line of storeContactLines) {
+    doc.text(line, textStartX, headerCurY);
+    headerCurY += 3.4;
+  }
 
+  // Bloco direito fixo com alinhamento à direita (sem encavalar)
+  doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text(`CONTRATO DE FORNECIMENTO`, 140, y + 7);
+  doc.setFontSize(9);
+  doc.text('CONTRATO DE FORNECIMENTO', 196, y + 8, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.text(`Nº ${orderNum} (v${contractVer}) • Emissão: ${dateFormatted}`, 140, y + 12.5);
+  doc.setTextColor(167, 243, 208);
+  doc.text(`Nº ${orderNum} (v${contractVer})`, 196, y + 13, { align: 'right' });
+  doc.setTextColor(203, 213, 225);
+  doc.text(`Emissão: ${dateFormatted}`, 196, y + 17.5, { align: 'right' });
 
-  y += 28;
+  y += headerHeight + 5;
 
-  // --- DADOS DO CONTRATANTE ---
+  // --- DADOS DO CONTRATANTE (Altura dinâmica para evitar sobreposição em endereços longos) ---
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  const billingLines: string[] = doc.splitTextToSize(`Endereço de Cobrança: ${billingAddr}`, 182);
+  const installLines: string[] = doc.splitTextToSize(`Endereço de Instalação: ${installAddr}`, 182);
+  const clientBoxHeight = 19 + (billingLines.length * 3.8) + (installLines.length * 3.8) + 3;
+
+  checkPageBreak(clientBoxHeight + 4);
   doc.setFillColor(245, 247, 250);
-  doc.rect(10, y, 190, 30, 'F');
+  doc.rect(10, y, 190, clientBoxHeight, 'F');
   doc.setDrawColor(220, 225, 230);
-  doc.rect(10, y, 190, 30, 'S');
+  doc.rect(10, y, 190, clientBoxHeight, 'S');
 
   doc.setTextColor(27, 43, 72);
   doc.setFont('helvetica', 'bold');
@@ -406,10 +610,17 @@ export async function generateContractPdfDoc(params: ContractPdfParams): Promise
   doc.text(`Telefone / WhatsApp: ${clientPhone}`, 14, y + 15);
   doc.text(`E-mail: ${clientEmail}`, 115, y + 15);
 
-  doc.text(`Endereço de Cobrança: ${billingAddr}`, 14, y + 19.5);
-  doc.text(`Endereço de Instalação: ${installAddr}`, 14, y + 24);
+  let addrY = y + 19.5;
+  for (const line of billingLines) {
+    doc.text(line, 14, addrY);
+    addrY += 3.8;
+  }
+  for (const line of installLines) {
+    doc.text(line, 14, addrY);
+    addrY += 3.8;
+  }
 
-  y += 34;
+  y += clientBoxHeight + 5;
 
   // --- TABELA DE PRODUTOS E AMBIENTES (Sem expor custos) ---
   doc.setFillColor(245, 247, 250);
@@ -595,40 +806,60 @@ export async function generateContractPdfDoc(params: ContractPdfParams): Promise
   y += boxHeight + 6;
 
   // --- CLÁUSULAS CONTRATUAIS ---
-  checkPageBreak(25);
-  doc.setFillColor(245, 247, 250);
-  doc.rect(10, y, 190, 7, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(27, 43, 72);
-  doc.text('4. CLÁUSULAS E CONDIÇÕES CONTRATUAIS GERAIS', 14, y + 5);
-  y += 11;
-
-  const clauses = snapshot?.clauses && Array.isArray(snapshot.clauses) && snapshot.clauses.length > 0
+  const hasExplicitSnapshotClauses = snapshot && Array.isArray(snapshot.clauses);
+  const hasExplicitTemplateClauses = template && Array.isArray(template.clauses);
+  const clauses: ContractClause[] = hasExplicitSnapshotClauses
     ? snapshot.clauses
-    : (template?.clauses && template.clauses.length > 0 
-      ? template.clauses 
+    : (hasExplicitTemplateClauses
+      ? template.clauses!
       : DEFAULT_CONTRACT_CLAUSES);
 
-  for (const clause of clauses) {
-    checkPageBreak(22);
+  if (clauses.length > 0) {
+    checkPageBreak(25);
+    doc.setFillColor(245, 247, 250);
+    doc.rect(10, y, 190, 7, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
+    doc.setFontSize(9);
     doc.setTextColor(27, 43, 72);
-    doc.text(`${clause.number} - ${clause.title}`, 10, y);
-    y += 4.5;
+    doc.text(`4. CLÁUSULAS E CONDIÇÕES CONTRATUAIS (${clauses.length})`, 14, y + 5);
+    y += 11;
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(60, 60, 60);
+    for (let idx = 0; idx < clauses.length; idx++) {
+      const clause = clauses[idx];
+      const clauseNum = clause.number || `CLÁUSULA ${idx + 1}ª`;
+      const clauseTitle = (clause.title || '').trim();
+      const heading = clauseTitle ? `${clauseNum} — ${clauseTitle}` : clauseNum;
 
-    const splitText = doc.splitTextToSize(clause.text, 190);
-    for (const line of splitText) {
-      checkPageBreak(5);
-      doc.text(line, 10, y);
-      y += 3.8;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      const headingLines: string[] = doc.splitTextToSize(heading, 190);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      const splitText: string[] = doc.splitTextToSize(clause.text || '', 190);
+
+      checkPageBreak(Math.min(28, (headingLines.length * 4) + 10));
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(27, 43, 72);
+      for (const hLine of headingLines) {
+        checkPageBreak(5);
+        doc.text(hLine, 10, y);
+        y += 4;
+      }
+      y += 0.8;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(60, 60, 60);
+      for (const line of splitText) {
+        checkPageBreak(5);
+        doc.text(line, 10, y);
+        y += 3.8;
+      }
+      y += 3.5;
     }
-    y += 3;
   }
 
   // --- BLOCO DE ASSINATURAS E QR CODE ---
@@ -865,6 +1096,7 @@ export async function saveOrderContractVersion(
       address?: string;
       phone?: string;
       email?: string;
+      logoUrl?: string;
       defaultDeliveryDays?: number;
     };
     orderNotes?: string;
