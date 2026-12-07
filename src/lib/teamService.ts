@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
-import type { EmployeeProfile, StoreUserRole } from '../types';
+import type { CommissionBase, CommissionMode, CommissionTier, EmployeeProfile, PaymentAllocation, StoreUserRole } from '../types';
+import { DEFAULT_COMMISSION_TIERS } from './expenseService';
 
 export type StoreRole = StoreUserRole;
 
@@ -25,6 +26,7 @@ export interface SellerPerformanceRow {
   userId: string;
   fullName: string;
   role: string;
+  participatesInRanking: boolean;
   monthlyGoal: number;
   commissionPct: number;
   leadsCount: number;
@@ -32,6 +34,7 @@ export interface SellerPerformanceRow {
   quotedValue: number;
   closedCount: number;
   closedValue: number;
+  closedNetValue: number;
   followUpCount: number;
   lostCount: number;
   lostValue: number;
@@ -51,6 +54,9 @@ export interface StorePerformanceSettings {
   rankingVisibleToSellers: boolean;
   rankingVisibleDayStart: number;
   rankingVisibleDayEnd: number;
+  commissionMode: CommissionMode;
+  commissionBase: CommissionBase;
+  commissionTiers: CommissionTier[];
 }
 
 export interface StoreSalesPerformance {
@@ -116,6 +122,178 @@ export function calculateSellerCommission(closedValue: number, commissionPct: nu
   const safeValue = Math.max(0, Number(closedValue) || 0);
   const safePct = Math.max(0, Number(commissionPct) || 0);
   return Math.round(safeValue * (safePct / 100) * 100) / 100;
+}
+
+/**
+ * Calcula o valor líquido recebido pela loja a partir das fatias de pagamento.
+ * Padrão varejo Brasil:
+ * - Quando a loja absorve os juros/taxa (passFeeToClient = false), o líquido desconta a taxa % sobre a fatia.
+ * - Quando os juros são repassados ao cliente (passFeeToClient = true), a loja recebe 100% do baseAmount.
+ */
+export function calculateAllocationNetValue(
+  allocations: Pick<PaymentAllocation, 'baseAmount' | 'feePercentage' | 'surchargePct' | 'netAmount'>[],
+  passFeeToClient: boolean
+): number {
+  if (!Array.isArray(allocations) || allocations.length === 0) return 0;
+  const sum = allocations.reduce((acc, alloc) => {
+    if (typeof alloc.netAmount === 'number' && Number.isFinite(alloc.netAmount)) {
+      return acc + Math.max(0, alloc.netAmount);
+    }
+    const base = Math.max(0, Number(alloc.baseAmount) || 0);
+    const pct = Math.max(0, Number(alloc.feePercentage ?? alloc.surchargePct) || 0);
+    if (passFeeToClient) {
+      return acc + base;
+    }
+    const netSlice = base - (base * pct) / 100;
+    return acc + Math.max(0, netSlice);
+  }, 0);
+  return Math.round(sum * 100) / 100;
+}
+
+/**
+ * Resolve qual faixa de comissão escalonada corresponde ao valor base (líquido ou bruto)
+ */
+export function resolveCommissionTier(
+  baseValue: number,
+  tiers: CommissionTier[] = DEFAULT_COMMISSION_TIERS
+): {
+  rate: number;
+  currentTier: CommissionTier | null;
+  nextTier: CommissionTier | null;
+  remainingToNextTier: number;
+} {
+  const safeVal = Math.max(0, Number(baseValue) || 0);
+  const sorted = [...(tiers.length > 0 ? tiers : DEFAULT_COMMISSION_TIERS)].sort((a, b) => a.min - b.min);
+  if (sorted.length === 0) {
+    return { rate: 0, currentTier: null, nextTier: null, remainingToNextTier: 0 };
+  }
+
+  let matchedIndex = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const t = sorted[i];
+    const aboveMin = safeVal >= t.min;
+    const belowMax = t.max === null || t.max === undefined || safeVal <= t.max;
+    if (aboveMin && belowMax) {
+      matchedIndex = i;
+      break;
+    }
+    if (aboveMin) {
+      matchedIndex = i;
+    }
+  }
+
+  const currentTier = sorted[matchedIndex];
+  const nextTier = matchedIndex + 1 < sorted.length ? sorted[matchedIndex + 1] : null;
+  const remainingToNextTier = nextTier ? Math.max(0, Math.round((nextTier.min - safeVal) * 100) / 100) : 0;
+
+  return {
+    rate: Number(currentTier.rate) || 0,
+    currentTier,
+    nextTier,
+    remainingToNextTier,
+  };
+}
+
+/**
+ * Calcula a comissão escalonada aplicando a % da faixa atingida sobre todo o volume base do mês
+ */
+export function calculateTieredCommission(
+  baseValue: number,
+  tiers: CommissionTier[] = DEFAULT_COMMISSION_TIERS
+): {
+  commission: number;
+  rate: number;
+  currentTier: CommissionTier | null;
+  nextTier: CommissionTier | null;
+  remainingToNextTier: number;
+} {
+  const safeVal = Math.max(0, Number(baseValue) || 0);
+  const resolved = resolveCommissionTier(safeVal, tiers);
+  const commission = Math.round(safeVal * (resolved.rate / 100) * 100) / 100;
+  return {
+    commission,
+    ...resolved,
+  };
+}
+
+/**
+ * Calcula a comissão efetiva do colaborador segundo a configuração da loja (Faixas vs Fixa, Líquido vs Bruto)
+ */
+export function computeMemberCommissionSummary(
+  row: Pick<SellerPerformanceRow, 'closedValue' | 'closedNetValue' | 'commissionPct'>,
+  settings?: Partial<Pick<StorePerformanceSettings, 'commissionMode' | 'commissionBase' | 'commissionTiers'>>
+): {
+  baseValue: number;
+  commission: number;
+  effectiveRate: number;
+  nextTier: CommissionTier | null;
+  remainingToNextTier: number;
+} {
+  const mode: CommissionMode = settings?.commissionMode === 'fixed' ? 'fixed' : 'tiered';
+  const baseType: CommissionBase = settings?.commissionBase === 'gross' ? 'gross' : 'net';
+  const baseValue = baseType === 'gross' ? Math.max(0, row.closedValue || 0) : Math.max(0, row.closedNetValue || 0);
+
+  if (mode === 'fixed') {
+    const rate = Math.max(0, Number(row.commissionPct) || 0);
+    return {
+      baseValue,
+      commission: calculateSellerCommission(baseValue, rate),
+      effectiveRate: rate,
+      nextTier: null,
+      remainingToNextTier: 0,
+    };
+  }
+
+  const tiers = settings?.commissionTiers && settings.commissionTiers.length > 0
+    ? settings.commissionTiers
+    : DEFAULT_COMMISSION_TIERS;
+  const tiered = calculateTieredCommission(baseValue, tiers);
+  return {
+    baseValue,
+    commission: tiered.commission,
+    effectiveRate: tiered.rate,
+    nextTier: tiered.nextTier,
+    remainingToNextTier: tiered.remainingToNextTier,
+  };
+}
+
+/**
+ * Calcula quanto ainda precisa vender (em valor base) para atingir o ganho de comissão desejado no mês
+ */
+export function calculateRequiredSalesForCommission(
+  desiredCommission: number,
+  currentBaseValue: number,
+  mode: CommissionMode,
+  tiers: CommissionTier[],
+  fixedPct: number
+): number {
+  const target = Math.max(0, Number(desiredCommission) || 0);
+  const curBase = Math.max(0, Number(currentBaseValue) || 0);
+  if (target <= 0) return 0;
+
+  if (mode === 'fixed') {
+    if (fixedPct <= 0) return 0;
+    const neededTotal = target / (fixedPct / 100);
+    return neededTotal > curBase ? Math.ceil(neededTotal - curBase) : 0;
+  }
+
+  const sorted = [...(tiers.length > 0 ? tiers : DEFAULT_COMMISSION_TIERS)].sort((a, b) => a.min - b.min);
+  for (const tier of sorted) {
+    if (tier.rate <= 0) continue;
+    const neededAtTier = target / (tier.rate / 100);
+    const fitsMin = neededAtTier >= tier.min;
+    const fitsMax = tier.max === null || tier.max === undefined || neededAtTier <= tier.max;
+    if (fitsMin && fitsMax) {
+      return neededAtTier > curBase ? Math.ceil(neededAtTier - curBase) : 0;
+    }
+    if (!fitsMin && tier.min * (tier.rate / 100) >= target) {
+      return tier.min > curBase ? Math.ceil(tier.min - curBase) : 0;
+    }
+  }
+  const top = sorted[sorted.length - 1];
+  if (!top || top.rate <= 0) return 0;
+  const fallbackTotal = target / (top.rate / 100);
+  return fallbackTotal > curBase ? Math.ceil(fallbackTotal - curBase) : 0;
 }
 
 /**
@@ -336,9 +514,26 @@ export async function fetchStoreSalesPerformance(
       success: true,
       performance: {
         month: data.month,
-        settings: data.settings,
+        settings: {
+          slaMinutes: Number(data.settings?.slaMinutes) || 60,
+          businessHoursStart: data.settings?.businessHoursStart || '09:00',
+          businessHoursEnd: data.settings?.businessHoursEnd || '17:00',
+          rankingVisibleToSellers: data.settings?.rankingVisibleToSellers ?? true,
+          rankingVisibleDayStart: Number(data.settings?.rankingVisibleDayStart) || 1,
+          rankingVisibleDayEnd: Number(data.settings?.rankingVisibleDayEnd) || 31,
+          commissionMode: data.settings?.commissionMode === 'fixed' ? 'fixed' : 'tiered',
+          commissionBase: data.settings?.commissionBase === 'gross' ? 'gross' : 'net',
+          commissionTiers: Array.isArray(data.settings?.commissionTiers) && data.settings.commissionTiers.length > 0
+            ? data.settings.commissionTiers.map((t: any) => ({
+                min: Number(t.min) || 0,
+                max: t.max === null || t.max === undefined ? null : Number(t.max),
+                rate: Number(t.rate) || 0,
+              }))
+            : DEFAULT_COMMISSION_TIERS,
+        },
         sellers: (data.sellers || []).map((s: any) => ({
           ...s,
+          participatesInRanking: s.participatesInRanking !== false,
           monthlyGoal: Number(s.monthlyGoal) || 0,
           commissionPct: Number(s.commissionPct) || 0,
           leadsCount: Number(s.leadsCount) || 0,
@@ -346,6 +541,7 @@ export async function fetchStoreSalesPerformance(
           quotedValue: Number(s.quotedValue) || 0,
           closedCount: Number(s.closedCount) || 0,
           closedValue: Number(s.closedValue) || 0,
+          closedNetValue: Number(s.closedNetValue ?? s.closedValue) || 0,
           followUpCount: Number(s.followUpCount) || 0,
           lostCount: Number(s.lostCount) || 0,
           lostValue: Number(s.lostValue) || 0,
@@ -400,6 +596,27 @@ export async function saveStoreQueueAndRankingSettings(
       .from('store_commercial_settings')
       .upsert(payload, { onConflict: 'tenant_id' });
     if (error) throw error;
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function toggleRankingParticipant(
+  tenantId: string,
+  userId: string,
+  participates: boolean
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('store_toggle_ranking_participant', {
+      p_tenant_id: tenantId,
+      p_user_id: userId,
+      p_participates: participates,
+    });
+    if (error) throw error;
+    if (!data?.success) {
+      return { success: false, error: data?.error || 'Não foi possível atualizar o participante.' };
+    }
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };

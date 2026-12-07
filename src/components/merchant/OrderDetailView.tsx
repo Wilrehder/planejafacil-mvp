@@ -25,7 +25,8 @@ import {
   CreditCard,
   ChevronRight,
   TrendingUp,
-  DollarSign
+  DollarSign,
+  Ban
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
@@ -35,7 +36,8 @@ import {
   uploadAndAttachOrderDocument,
   getOrderDocumentSignedUrl,
   updateOrderContractedValueOnServer,
-  updateOrderPendencyOnServer
+  updateOrderPendencyOnServer,
+  cancelStoreOrder
 } from '../../lib/erpService';
 import { fetchStoreCommercialSettings, StoreCommercialSettings } from '../../lib/expenseService';
 import { formatBusinessDays } from '../../lib/customerContractService';
@@ -195,6 +197,13 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
   const [hasPendingIssues, setHasPendingIssues] = useState(Boolean(order.hasPendingIssues));
   const [pendingNotesInput, setPendingNotesInput] = useState(order.pendingNotes || '');
   const [showPendingModal, setShowPendingModal] = useState(false);
+
+  // Cancelamento de Contrato
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelReasonInput, setCancelReasonInput] = useState('');
+  const [isCancelling, setIsCancelling] = useState(false);
+  const isOrderCancelled = order.contractStatus === 'cancelado' || !!order.cancelledAt;
+  const canCancelContract = perms.canReassignLeads && !isOrderCancelled;
 
   // Estados de submissão e alertas
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -834,14 +843,21 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
             {/* Status do Contrato */}
             <span
               className={`text-xs font-bold px-3 py-1 rounded-full border flex items-center gap-1.5 ${
-                isContractSigned
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : order.contractStatus === 'assinado_externo'
-                    ? 'bg-blue-50 text-blue-800 border-blue-200'
-                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                isOrderCancelled
+                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                  : isContractSigned
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : order.contractStatus === 'assinado_externo'
+                      ? 'bg-blue-50 text-blue-800 border-blue-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
               }`}
             >
-              {isContractSigned ? (
+              {isOrderCancelled ? (
+                <>
+                  <Ban className="w-3.5 h-3.5 text-rose-600" />
+                  Contrato Cancelado
+                </>
+              ) : isContractSigned ? (
                 <>
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 stroke-[2.5]" />
                   Contrato Assinado
@@ -858,6 +874,21 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
                 </>
               )}
             </span>
+
+            {canCancelContract && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelReasonInput('');
+                  setErrorMessage(null);
+                  setShowCancelModal(true);
+                }}
+                className="text-xs font-bold px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>Cancelar Contrato</span>
+              </button>
+            )}
 
             {/* Pendência */}
             {order.hasPendingIssues && (
@@ -2641,6 +2672,85 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
             onOrderUpdated?.();
           }}
         />
+      )}
+
+      {/* MODAL DE CANCELAMENTO AUDITADO DE CONTRATO */}
+      {showCancelModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-rose-700 font-black text-sm">
+                <Ban className="w-4 h-4" />
+                <span>Cancelar Contrato — {order.orderNumber || order.id}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCancelModal(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              O cancelamento mantém o histórico na auditoria do ERP, remove o valor das metas/comissões e marca o lead vinculado como <strong>Perdido</strong> no CRM.
+            </p>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Motivo do Cancelamento (obrigatório) *
+              </label>
+              <textarea
+                rows={3}
+                value={cancelReasonInput}
+                onChange={(e) => setCancelReasonInput(e.target.value)}
+                placeholder="Ex.: Cliente desistiu da compra por motivo financeiro / distrato assinado..."
+                className="w-full p-3 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowCancelModal(false)}
+                className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={isCancelling || cancelReasonInput.trim().length < 5}
+                onClick={async () => {
+                  setIsCancelling(true);
+                  const targetUuid = order.uuid || order.id;
+                  const res = await cancelStoreOrder(targetUuid, cancelReasonInput);
+                  setIsCancelling(false);
+                  if (!res.success) {
+                    setErrorMessage(res.error || 'Erro ao cancelar contrato.');
+                    return;
+                  }
+                  setShowCancelModal(false);
+                  setSuccessMessage('Contrato cancelado com sucesso e registrado na auditoria.');
+                  updateOrder(
+                    order.id,
+                    {
+                      contractStatus: 'cancelado',
+                      cancelledAt: new Date().toISOString(),
+                      cancellationReason: cancelReasonInput.trim(),
+                    },
+                    `Contrato cancelado: ${cancelReasonInput.trim()}`,
+                    currentUser?.fullName || 'Gestor',
+                    currentUser?.role || 'store_owner'
+                  );
+                  onOrderUpdated?.();
+                }}
+                className="px-4 py-2 text-xs font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl shadow-sm cursor-pointer"
+              >
+                {isCancelling ? 'Cancelando...' : 'Confirmar Cancelamento'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

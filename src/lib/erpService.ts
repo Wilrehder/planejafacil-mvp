@@ -186,6 +186,8 @@ export async function fetchStoreOrders(storeIdOrTenantUuid: string): Promise<Fet
           contractSignatureIp: raw.contractSignatureIp,
           contractSignatureImage: raw.contractSignatureImage,
           contractPdfUrl: raw.contractPdfUrl,
+          cancelledAt: raw.cancelledAt || null,
+          cancellationReason: raw.cancellationReason || null,
           createdAt: raw.createdAt,
           updatedAt: raw.updatedAt,
           storeId: TENANT_UUID_TO_STORE_ID[raw.tenantId] || raw.tenantId,
@@ -435,5 +437,27 @@ export async function fetchERPMetrics(storeIdOrTenantUuid: string): Promise<{
     };
   } catch (err: any) {
     return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Cancela logicamente um contrato/pedido do ERP com motivo obrigatório e trilha de auditoria
+ */
+export async function cancelStoreOrder(
+  orderUuid: string,
+  reason: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('cancel_store_order', {
+      p_order_id: orderUuid,
+      p_reason: reason.trim(),
+    });
+    if (error) throw error;
+    if (!data?.success) {
+      return { success: false, error: data?.error || 'Não foi possível cancelar o contrato.' };
+    }
+    return { success: true, message: data?.message };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Erro ao cancelar contrato.' };
   }
 }

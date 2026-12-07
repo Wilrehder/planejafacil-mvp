@@ -27,7 +27,9 @@ import { useApp } from '../../context/AppContext';
 import { 
   fetchStoreCommercialSettings, 
   saveStoreCommercialSettings, 
-  StoreCommercialSettings 
+  StoreCommercialSettings,
+  DEFAULT_INSTALLMENT_TAX_TABLE,
+  DEFAULT_COMMISSION_TIERS,
 } from '../../lib/expenseService';
 import { 
   fetchFinancialPartners, 
@@ -43,7 +45,7 @@ import {
   renumberContractClauses,
   DEFAULT_CONTRACT_CLAUSES
 } from '../../lib/customerContractService';
-import { StoreContractTemplate, ContractClause } from '../../types';
+import { StoreContractTemplate, ContractClause, CommissionMode, CommissionBase, CommissionTier, InstallmentTaxTable } from '../../types';
 import { getRolePermissions } from '../../lib/permissions';
 
 interface MerchantSettingsViewProps {
@@ -66,6 +68,14 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
   const [cardAtSight, setCardAtSight] = useState<string>('3.5');
   const [cardInstallment, setCardInstallment] = useState<string>('8.0');
   const [maxDiscount, setMaxDiscount] = useState<string>('10.0');
+  const [installmentTaxTable, setInstallmentTaxTable] = useState<InstallmentTaxTable>({ ...DEFAULT_INSTALLMENT_TAX_TABLE });
+  const [showInstallmentTable, setShowInstallmentTable] = useState<boolean>(false);
+
+  // Regras e Tabela de Comissão da Loja
+  const [commissionMode, setCommissionMode] = useState<CommissionMode>('tiered');
+  const [commissionBase, setCommissionBase] = useState<CommissionBase>('net');
+  const [commissionTiers, setCommissionTiers] = useState<CommissionTier[]>(DEFAULT_COMMISSION_TIERS.map(t => ({ ...t })));
+  const [isSavingCommissionRules, setIsSavingCommissionRules] = useState(false);
 
   // Financeiras e Acréscimos Percentuais
   const [partners, setPartners] = useState<FinancialPartner[]>([]);
@@ -119,6 +129,10 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
       setCardAtSight(String(settings.card_tax_percentage ?? 3.5));
       setCardInstallment(String(settings.installment_tax_percentage ?? 8.0));
       setMaxDiscount(String(settings.max_discount_percentage ?? 10.0));
+      setInstallmentTaxTable(settings.installment_tax_table ? { ...DEFAULT_INSTALLMENT_TAX_TABLE, ...settings.installment_tax_table } : { ...DEFAULT_INSTALLMENT_TAX_TABLE });
+      setCommissionMode(settings.commission_mode === 'fixed' ? 'fixed' : 'tiered');
+      setCommissionBase(settings.commission_base === 'gross' ? 'gross' : 'net');
+      setCommissionTiers(settings.commission_tiers && settings.commission_tiers.length > 0 ? settings.commission_tiers.map(t => ({ ...t })) : DEFAULT_COMMISSION_TIERS.map(t => ({ ...t })));
       setPartners(partnersList);
       setContractTemplate(template);
     } catch (err: any) {
@@ -260,17 +274,60 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
         card_tax_percentage: parsedAtSight,
         installment_tax_percentage: parsedInstallment,
         max_discount_percentage: parsedDiscount,
+        installment_tax_table: installmentTaxTable,
+        commission_mode: commissionMode,
+        commission_base: commissionBase,
+        commission_tiers: commissionTiers,
       };
 
       const res = await saveStoreCommercialSettings(payload);
       if (!res.success) throw new Error(res.error || 'Falha ao salvar taxas.');
 
       setCommercialSettings(payload);
-      showToast('Taxas do cartão e desconto atualizadas com sucesso!');
+      showToast('Taxas do cartão, parcelas e desconto atualizadas com sucesso!');
     } catch (err: any) {
       showToast(err.message || 'Erro ao salvar configurações.', 'error');
     } finally {
       setIsSavingCardSettings(false);
+    }
+  };
+
+  // Salvar Regras de Comissionamento (Escalonada por Faixas ou Fixa Individual)
+  const handleSaveCommissionRules = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwnerOrManager) {
+      showToast('Apenas a gerência ou proprietário pode alterar regras de comissão.', 'error');
+      return;
+    }
+
+    setIsSavingCommissionRules(true);
+    try {
+      const normalizedTiers = [...commissionTiers]
+        .map((t) => ({
+          min: Math.max(0, Number(t.min) || 0),
+          max: t.max === null || t.max === undefined || Number.isNaN(Number(t.max)) ? null : Math.max(0, Number(t.max)),
+          rate: Math.max(0, Number(t.rate) || 0),
+        }))
+        .sort((a, b) => a.min - b.min);
+
+      const payload: StoreCommercialSettings = {
+        ...commercialSettings,
+        tenant_id: tenantId,
+        commission_mode: commissionMode,
+        commission_base: commissionBase,
+        commission_tiers: normalizedTiers,
+      };
+
+      const res = await saveStoreCommercialSettings(payload);
+      if (!res.success) throw new Error(res.error || 'Falha ao salvar regras de comissão.');
+
+      setCommercialSettings(payload);
+      setCommissionTiers(normalizedTiers);
+      showToast('Regras e faixas de comissão salvas com sucesso!');
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao salvar regras de comissão.', 'error');
+    } finally {
+      setIsSavingCommissionRules(false);
     }
   };
 
@@ -473,6 +530,68 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   </p>
                 </div>
 
+                {/* Tabela Individual de Taxa por Parcela (1x a 24x) */}
+                <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black uppercase text-slate-700">
+                      Taxa por Parcela (1x a 24x)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowInstallmentTable(prev => !prev)}
+                      className="text-[11px] font-bold text-[#439346] hover:underline cursor-pointer"
+                    >
+                      {showInstallmentTable ? 'Ocultar grade' : 'Editar 1x a 24x'}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-400 font-medium">
+                    Define a taxa exata aplicada conforme o número de parcelas escolhido (ex.: 21x = {installmentTaxTable['21'] ?? 15.5}%).
+                  </p>
+
+                  {showInstallmentTable && (
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase text-slate-500">Parcelas (1x – 24x)</span>
+                        {isOwnerOrManager && (
+                          <button
+                            type="button"
+                            onClick={() => setInstallmentTaxTable({ ...DEFAULT_INSTALLMENT_TAX_TABLE })}
+                            className="text-[10px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                          >
+                            Restaurar curva padrão
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1">
+                        {Array.from({ length: 24 }, (_, idx) => String(idx + 1)).map((pKey) => (
+                          <div key={pKey} className="bg-white rounded-xl border border-slate-200 px-2 py-1.5 flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-black text-slate-600">{pKey}x</span>
+                            <div className="flex items-center">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                max="99"
+                                disabled={!isOwnerOrManager || isSavingCardSettings}
+                                value={installmentTaxTable[pKey] ?? 0}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value);
+                                  setInstallmentTaxTable(prev => ({
+                                    ...prev,
+                                    [pKey]: Number.isFinite(val) ? val : 0,
+                                  }));
+                                }}
+                                className="w-12 text-right text-xs font-bold text-slate-900 outline-none bg-transparent"
+                              />
+                              <span className="text-[10px] text-slate-400 font-bold ml-0.5">%</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {isOwnerOrManager && (
                   <button
                     type="submit"
@@ -617,6 +736,160 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
           </div>
 
         </div>
+
+        {/* CARD 2.5: REGRAS E FAIXAS DE COMISSIONAMENTO DA LOJA */}
+        <form onSubmit={handleSaveCommissionRules} className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-black">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900">Regras de Comissionamento da Loja</h3>
+                <p className="text-xs text-slate-500">
+                  Escolha entre tabela escalonada por metas ou percentual fixo individual, e se o cálculo incide sobre o valor líquido (pós-taxas) ou bruto.
+                </p>
+              </div>
+            </div>
+            {isOwnerOrManager && commissionMode === 'tiered' && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCommissionTiers(DEFAULT_COMMISSION_TIERS.map(t => ({ ...t })))}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Restaurar Tabela Padrão
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const last = commissionTiers[commissionTiers.length - 1];
+                    const nextMin = last ? (last.max !== null && last.max !== undefined ? Math.ceil(last.max + 0.01) : last.min + 20000) : 0;
+                    setCommissionTiers(prev => [...prev, { min: nextMin, max: null, rate: last ? last.rate + 0.5 : 3.0 }]);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1 hover:bg-slate-800 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Adicionar Faixa</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-black uppercase text-slate-700">Modelo de Cálculo</label>
+              <select
+                disabled={!isOwnerOrManager || isSavingCommissionRules}
+                value={commissionMode}
+                onChange={(e) => setCommissionMode(e.target.value as CommissionMode)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-slate-50/50 outline-none focus:border-[#439346]"
+              >
+                <option value="tiered">Tabela Escalonada por Faixas de Venda</option>
+                <option value="fixed">Percentual Fixo Individual (cadastro do colaborador)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-black uppercase text-slate-700">Base de Cálculo da Comissão</label>
+              <select
+                disabled={!isOwnerOrManager || isSavingCommissionRules}
+                value={commissionBase}
+                onChange={(e) => setCommissionBase(e.target.value as CommissionBase)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-slate-50/50 outline-none focus:border-[#439346]"
+              >
+                <option value="net">Valor Líquido da Venda (descontando taxas/retencões)</option>
+                <option value="gross">Valor Bruto do Contrato</option>
+              </select>
+            </div>
+          </div>
+
+          {commissionMode === 'tiered' && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-12 gap-2 px-3 text-[10px] font-black uppercase text-slate-400">
+                <div className="col-span-4">De (R$)</div>
+                <div className="col-span-4">Até (R$ ou vazio = acima)</div>
+                <div className="col-span-3">Comissão (%)</div>
+                <div className="col-span-1 text-right">Ação</div>
+              </div>
+              {commissionTiers.map((tier, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                  <div className="col-span-4">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      disabled={!isOwnerOrManager || isSavingCommissionRules}
+                      value={tier.min}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 0;
+                        setCommissionTiers(prev => prev.map((it, i) => i === idx ? { ...it, min: val } : it));
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                    />
+                  </div>
+                  <div className="col-span-4">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="Sem limite"
+                      disabled={!isOwnerOrManager || isSavingCommissionRules}
+                      value={tier.max === null || tier.max === undefined ? '' : tier.max}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const val = raw === '' ? null : (parseFloat(raw) || 0);
+                        setCommissionTiers(prev => prev.map((it, i) => i === idx ? { ...it, max: val } : it));
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                    />
+                  </div>
+                  <div className="col-span-3 relative">
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      disabled={!isOwnerOrManager || isSavingCommissionRules}
+                      value={tier.rate}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 0;
+                        setCommissionTiers(prev => prev.map((it, i) => i === idx ? { ...it, rate: val } : it));
+                      }}
+                      className="w-full px-2.5 py-1.5 pr-6 rounded-lg border border-slate-300 bg-white text-xs font-black text-emerald-700"
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">%</span>
+                  </div>
+                  <div className="col-span-1 flex justify-end">
+                    {isOwnerOrManager && commissionTiers.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setCommissionTiers(prev => prev.filter((_, i) => i !== idx))}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="Remover faixa"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {isOwnerOrManager && (
+            <div className="flex justify-end pt-2">
+              <button
+                type="submit"
+                disabled={isSavingCommissionRules}
+                className="px-5 py-2.5 rounded-xl bg-[#439346] hover:bg-[#387F3B] disabled:opacity-60 text-white font-extrabold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
+              >
+                {isSavingCommissionRules ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>Salvar Regras de Comissão</span>
+              </button>
+            </div>
+          )}
+        </form>
 
         {/* CARD 3: MODELO E CLÁUSULAS CONTRATUAIS DO CLIENTE */}
         <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-7">

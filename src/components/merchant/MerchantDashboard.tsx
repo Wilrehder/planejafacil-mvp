@@ -11,8 +11,10 @@ import {
   RefreshCw,
   LogOut,
   FileText,
-  AlertTriangle
+  AlertTriangle,
+  Ban
 } from 'lucide-react';
+import { cancelStoreOrder } from '../../lib/erpService';
 import { useApp } from '../../context/AppContext';
 import { LeadStatus, Lead } from '../../types';
 import { LeadDetailDrawer } from './LeadDetailDrawer';
@@ -83,6 +85,9 @@ export const MerchantDashboard: React.FC = () => {
   const [isViewContractModalOpen, setIsViewContractModalOpen] = useState(false);
   const [isSignContractModalOpen, setIsSignContractModalOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [cancelTargetLead, setCancelTargetLead] = useState<Lead | null>(null);
+  const [cancelReasonText, setCancelReasonText] = useState('');
+  const [isCancellingFromTable, setIsCancellingFromTable] = useState(false);
 
   // New Lead Form State
   const [newLeadForm, setNewLeadForm] = useState({
@@ -937,6 +942,24 @@ export const MerchantDashboard: React.FC = () => {
                           </td>
 
                           <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5" onClick={(e) => e.stopPropagation()}>
+                            {perms.canReassignLeads &&
+                              (lead.status === 'convertido' || lead.finalDecision === 'convertido') &&
+                              lead.orderId &&
+                              lead.contractStatus !== 'cancelado' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCancelReasonText('');
+                                    setCancelTargetLead(lead);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs inline-flex items-center space-x-1 transition-colors cursor-pointer"
+                                  title="Cancelar contrato"
+                                >
+                                  <Ban className="w-3.5 h-3.5" />
+                                  <span>Cancelar Contrato</span>
+                                </button>
+                              )}
+
                             <button
                               type="button"
                               onClick={() => openWhatsApp(lead.phone, lead.name, lead.environment)}
@@ -1167,6 +1190,70 @@ export const MerchantDashboard: React.FC = () => {
             await syncStoreAuthAndFetch();
           }}
         />
+      )}
+
+      {/* Modal Rápido de Cancelamento de Contrato na tabela do CRM */}
+      {cancelTargetLead && cancelTargetLead.orderId && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-rose-700 font-black text-sm">
+                <Ban className="w-4 h-4" />
+                <span>Cancelar Contrato — {cancelTargetLead.orderNumber || cancelTargetLead.name}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelTargetLead(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              O contrato será marcado como <strong>Cancelado</strong> no ERP (mantendo histórico de auditoria), removido do ranking/comissões e o lead passará para <strong>Perdido</strong>.
+            </p>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Motivo do Cancelamento *
+              </label>
+              <textarea
+                rows={3}
+                value={cancelReasonText}
+                onChange={(e) => setCancelReasonText(e.target.value)}
+                placeholder="Ex.: Cliente desistiu da compra / distrato assinado..."
+                className="w-full p-3 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setCancelTargetLead(null)}
+                className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={isCancellingFromTable || cancelReasonText.trim().length < 5}
+                onClick={async () => {
+                  if (!cancelTargetLead.orderId) return;
+                  setIsCancellingFromTable(true);
+                  const res = await cancelStoreOrder(cancelTargetLead.orderId, cancelReasonText);
+                  setIsCancellingFromTable(false);
+                  if (!res.success) {
+                    setServerError(res.error || 'Erro ao cancelar contrato.');
+                    return;
+                  }
+                  setCancelTargetLead(null);
+                  await syncStoreAuthAndFetch();
+                }}
+                className="px-4 py-2 text-xs font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl shadow-sm cursor-pointer"
+              >
+                {isCancellingFromTable ? 'Cancelando...' : 'Confirmar Cancelamento'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
         </div>

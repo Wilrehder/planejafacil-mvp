@@ -127,7 +127,7 @@ export interface StoreOrder {
   paymentAllocations?: PaymentAllocation[];
   commercialProposal?: CommercialProposal;
   orderNotes?: string;
-  contractStatus?: 'rascunho' | 'formalizacao_pendente' | 'aguardando_assinatura' | 'emitido' | 'assinado' | 'assinado_eletronico' | 'assinado_externo';
+  contractStatus?: 'rascunho' | 'formalizacao_pendente' | 'aguardando_assinatura' | 'emitido' | 'assinado' | 'assinado_eletronico' | 'assinado_externo' | 'cancelado';
   contractToken?: string;
   contractVersion?: number;
   contractSnapshot?: any;
@@ -137,6 +137,8 @@ export interface StoreOrder {
   contractSignatureIp?: string;
   contractSignatureImage?: string;
   contractPdfUrl?: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
 
   // Pasta Digital de Documentos (6 categorias genéricas)
   contractFile?: string; // 1. Contrato
@@ -160,9 +162,28 @@ export interface StoreOrder {
   timeline: OrderAuditLog[];
 }
 
+export type PaymentMethodType =
+  | 'pix'
+  | 'cartao_vista'
+  | 'cartao_parcelado'
+  | 'financeira'
+  | 'crediario_proprio'
+  | 'cheque'
+  | string;
+
+export interface CommissionTier {
+  min: number;
+  max: number | null;
+  rate: number;
+}
+
+export type CommissionMode = 'tiered' | 'fixed';
+export type CommissionBase = 'net' | 'gross';
+export type InstallmentTaxTable = Record<string, number>;
+
 export interface PaymentAllocation {
   id: string;
-  method: 'pix' | 'cartao_vista' | 'cartao_parcelado' | 'financeira' | string;
+  method: PaymentMethodType;
   methodLabel: string;
   baseAmount: number; // Valor do orçamento atribuído a esta modalidade
   installments: number; // 1 para à vista, 2..48 para parcelado
@@ -170,6 +191,7 @@ export interface PaymentAllocation {
   feeAmount: number; // Valor dos juros calculados exclusivamente sobre baseAmount
   totalAmountWithFee: number; // baseAmount + feeAmount
   installmentValue: number; // totalAmountWithFee / installments
+  netAmount?: number; // Valor líquido recebido pela loja após retenção da taxa
   partnerId?: string;
   partnerName?: string; // Nome da financeira parceira (se aplicável)
   details?: string;
@@ -228,6 +250,7 @@ export interface CommercialProposal {
   passFeeToClient: boolean;
   finalOrderTotal: number;
   netStoreReceives: number;
+  netStoreValue?: number;
   estimatedCost: number;
   estimatedProfit: number;
   approvedAt?: string;

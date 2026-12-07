@@ -163,10 +163,19 @@ export const MerchantERP: React.FC<MerchantERPProps> = ({ merchantPlan, storeId 
     return matchesSearch && matchesStage;
   });
 
-  const totalContractVolume = erpMetrics?.totalContractedValue || displayedOrders.reduce((acc, curr) => acc + (curr.contractedValue || curr.totalValue), 0);
-  const activeOrdersCount = erpMetrics?.activeOrders ?? displayedOrders.filter((o) => o.currentStage !== 'concluido').length;
-  const completedOrdersCount = erpMetrics?.completedOrders ?? displayedOrders.filter((o) => o.currentStage === 'concluido').length;
-  const delayedOrdersCount = erpMetrics?.delayedOrders ?? displayedOrders.filter((o) => o.hasPendingIssues).length;
+  const nonCancelledOrders = displayedOrders.filter(
+    (o) => !o.cancelledAt && o.contractStatus !== 'cancelado'
+  );
+  const totalContractVolume =
+    erpMetrics?.totalContractedValue !== undefined
+      ? erpMetrics.totalContractedValue
+      : nonCancelledOrders.reduce((acc, curr) => acc + (curr.contractedValue || curr.totalValue), 0);
+  const activeOrdersCount =
+    erpMetrics?.activeOrders ?? nonCancelledOrders.filter((o) => o.currentStage !== 'concluido').length;
+  const completedOrdersCount =
+    erpMetrics?.completedOrders ?? nonCancelledOrders.filter((o) => o.currentStage === 'concluido').length;
+  const delayedOrdersCount =
+    erpMetrics?.delayedOrders ?? nonCancelledOrders.filter((o) => o.hasPendingIssues).length;
 
   if (merchantPlan === 'Basic') {
     return (
@@ -450,6 +459,11 @@ export const MerchantERP: React.FC<MerchantERPProps> = ({ merchantPlan, storeId 
                               {order.hasPendingIssues && (
                                 <span className="bg-amber-100 text-amber-800 text-[9px] font-extrabold px-1.5 py-0.2 rounded border border-amber-300">
                                   Pendência
+                                </span>
+                              )}
+                              {(order.cancelledAt || order.contractStatus === 'cancelado') && (
+                                <span className="bg-rose-100 text-rose-800 text-[9px] font-extrabold px-1.5 py-0.2 rounded border border-rose-300">
+                                  Cancelado
                                 </span>
                               )}
                             </span>

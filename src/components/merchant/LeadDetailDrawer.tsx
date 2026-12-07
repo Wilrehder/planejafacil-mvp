@@ -33,7 +33,8 @@ import {
   MapPin,
   Clock,
   Save,
-  Lock
+  Lock,
+  Ban
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { LeadStatus, CommercialProposal, Order, isCustomerRegistrationComplete } from '../../types';
@@ -47,7 +48,7 @@ import {
   updateLeadEnvironment,
   STORE_ID_TO_TENANT_UUID 
 } from '../../lib/crmService';
-import { getOrderDocumentSignedUrl } from '../../lib/erpService';
+import { getOrderDocumentSignedUrl, cancelStoreOrder } from '../../lib/erpService';
 import { parsePromobXML, PromobProjectData } from '../../lib/promobParser';
 import { PromobNegotiationModal } from './PromobNegotiationModal';
 import { PromobViewerModal } from './PromobViewerModal';
@@ -98,6 +99,11 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
   // Estado do Modal de Contrato Comercial
   const [contractModalOrder, setContractModalOrder] = useState<Partial<Order> | null>(null);
   const [isContractModalOpen, setIsContractModalOpen] = useState(false);
+
+  // Estado do Modal de Cancelamento de Contrato no CRM
+  const [isCancelOrderModalOpen, setIsCancelOrderModalOpen] = useState(false);
+  const [cancelOrderReason, setCancelOrderReason] = useState('');
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1137,11 +1143,35 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
                     <div className="text-xs font-black text-[#1B2B48] uppercase tracking-wider">Resultado da Venda:</div>
 
                     {lead.finalDecision ? (
-                      <div className={`p-3 rounded-xl font-extrabold text-xs flex items-center justify-between ${
-                        lead.finalDecision === 'convertido' ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-900'
-                      }`}>
-                        <span>Decisão: {lead.finalDecision === 'convertido' ? 'VENDA FECHADA' : 'PERDIDO'}</span>
-                        <span className="text-[10px] bg-white/80 px-2 py-0.5 rounded uppercase font-bold">Registrado</span>
+                      <div className="space-y-2">
+                        <div className={`p-3 rounded-xl font-extrabold text-xs flex items-center justify-between ${
+                          lead.finalDecision === 'convertido' && lead.contractStatus !== 'cancelado'
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'bg-red-100 text-red-900'
+                        }`}>
+                          <span>
+                            Decisão:{' '}
+                            {lead.contractStatus === 'cancelado'
+                              ? 'CONTRATO CANCELADO'
+                              : lead.finalDecision === 'convertido'
+                              ? 'VENDA FECHADA'
+                              : 'PERDIDO'}
+                          </span>
+                          <span className="text-[10px] bg-white/80 px-2 py-0.5 rounded uppercase font-bold">Registrado</span>
+                        </div>
+                        {isManagerOrOwner && lead.finalDecision === 'convertido' && lead.orderId && lead.contractStatus !== 'cancelado' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelOrderReason('');
+                              setIsCancelOrderModalOpen(true);
+                            }}
+                            className="w-full py-2 px-3 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            <span>Cancelar Contrato</span>
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
@@ -1499,6 +1529,76 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
           clientEmail={lead.email}
           environmentName={lead.environment}
         />
+      )}
+
+      {/* Modal de Cancelamento de Contrato no CRM */}
+      {isCancelOrderModalOpen && lead.orderId && (
+        <div className="fixed inset-0 z-70 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-rose-700 font-black text-sm">
+                <Ban className="w-4 h-4" />
+                <span>Cancelar Contrato — {lead.orderNumber || lead.name}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCancelOrderModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              O contrato será marcado como <strong>Cancelado</strong> no ERP (preservando auditoria), removido das metas/comissões e o lead passará para <strong>Perdido</strong>.
+            </p>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Motivo do Cancelamento *
+              </label>
+              <textarea
+                rows={3}
+                value={cancelOrderReason}
+                onChange={(e) => setCancelOrderReason(e.target.value)}
+                placeholder="Informe o motivo do cancelamento do contrato..."
+                className="w-full p-3 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsCancelOrderModalOpen(false)}
+                className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={isCancellingOrder || cancelOrderReason.trim().length < 5}
+                onClick={async () => {
+                  if (!lead.orderId) return;
+                  setIsCancellingOrder(true);
+                  const res = await cancelStoreOrder(lead.orderId, cancelOrderReason);
+                  setIsCancellingOrder(false);
+                  if (!res.success) {
+                    setValidationError(res.error || 'Falha ao cancelar contrato.');
+                    return;
+                  }
+                  setIsCancelOrderModalOpen(false);
+                  updateLead(lead.id, {
+                    status: 'perdido',
+                    finalDecision: 'perdido',
+                    contractStatus: 'cancelado',
+                    lossReason: `Contrato Cancelado: ${cancelOrderReason.trim()}`,
+                  });
+                  onLeadUpdated?.();
+                }}
+                className="px-4 py-2 text-xs font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl shadow-sm cursor-pointer"
+              >
+                {isCancellingOrder ? 'Cancelando...' : 'Confirmar Cancelamento'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

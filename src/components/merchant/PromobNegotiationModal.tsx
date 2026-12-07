@@ -19,7 +19,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { PromobProjectData } from '../../lib/promobParser';
-import { fetchStoreCommercialSettings, StoreCommercialSettings } from '../../lib/expenseService';
+import { fetchStoreCommercialSettings, StoreCommercialSettings, DEFAULT_INSTALLMENT_TAX_TABLE } from '../../lib/expenseService';
+import { calculateAllocationNetValue } from '../../lib/teamService';
 import { 
   fetchFinancialPartners, 
   FinancialPartner,
@@ -101,11 +102,12 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
 
   // ETAPA 2: FORMAS DE PAGAMENTO (Distribuição Multi-Método)
   const [allocations, setAllocations] = useState<PaymentAllocation[]>([]);
-  const [draftMethod, setDraftMethod] = useState<'pix' | 'cartao_vista' | 'cartao_parcelado' | 'financeira'>('pix');
+  const [draftMethod, setDraftMethod] = useState<'pix' | 'cartao_vista' | 'cartao_parcelado' | 'financeira' | 'crediario_proprio' | 'cheque'>('pix');
   const [draftAmount, setDraftAmount] = useState<string>('');
   const [draftInstallments, setDraftInstallments] = useState<number>(1);
+  const [draftCustomFeePct, setDraftCustomFeePct] = useState<string>('0');
   const [draftPartnerId, setDraftPartnerId] = useState<string>('');
-  const [passFeeToClient, setPassFeeToClient] = useState<boolean>(true);
+  const [passFeeToClient, setPassFeeToClient] = useState<boolean>(false);
 
   // ETAPA 3: OBSERVAÇÕES & FINALIZAÇÃO
   const [observations, setObservations] = useState<string>('');
@@ -165,6 +167,26 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
   const remainingBaseBalance = Math.round((budgetTargetValue - totalAllocatedBase) * 100) / 100;
   const finalPriceToClient = allocations.reduce((acc, a) => acc + a.totalAmount, 0);
   const totalSurcharges = allocations.reduce((acc, a) => acc + a.surchargeAmount, 0);
+  const totalNetStoreValue = allocations.reduce((acc, a) => {
+    if (typeof a.netAmount === 'number') return acc + a.netAmount;
+    return acc + calculateAllocationNetValue([a], passFeeToClient);
+  }, 0);
+  const roundedNetStoreValue = Math.round(totalNetStoreValue * 100) / 100;
+  const totalAbsorbedFee = Math.max(0, Math.round((totalAllocatedBase - roundedNetStoreValue) * 100) / 100);
+
+  const resolveCardInstallmentTax = (installmentsCount: number): number => {
+    const key = String(installmentsCount);
+    const table = commercialSettings.installment_tax_table;
+    if (table && typeof table[key] === 'number') {
+      return table[key];
+    }
+    if (typeof DEFAULT_INSTALLMENT_TAX_TABLE[key] === 'number') {
+      return DEFAULT_INSTALLMENT_TAX_TABLE[key];
+    }
+    const baseFee = commercialSettings.card_tax_percentage || 3.5;
+    const installmentTax = commercialSettings.installment_tax_percentage || 8.0;
+    return installmentsCount > 1 ? baseFee + installmentTax * (installmentsCount / 12) : baseFee;
+  };
 
   // Formatador BRL
   const formatBRL = (val: number) => {
@@ -213,23 +235,34 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
       surchargePct = commercialSettings.card_tax_percentage || 3.5;
       methodLabel = 'Cartão de Crédito à Vista';
     } else if (draftMethod === 'cartao_parcelado') {
-      const baseFee = commercialSettings.card_tax_percentage || 3.5;
-      const installmentTax = commercialSettings.installment_tax_percentage || 8.0;
-      surchargePct = draftInstallments > 1 
-        ? baseFee + (installmentTax * (draftInstallments / 12))
-        : baseFee;
+      surchargePct = resolveCardInstallmentTax(draftInstallments);
       methodLabel = `Cartão de Crédito ${draftInstallments}x`;
     } else if (draftMethod === 'financeira') {
       const p = financialPartners.find(fp => fp.id === draftPartnerId);
       surchargePct = p?.retentionPercentage || 10.0;
       partnerName = p?.name;
       methodLabel = `Financiamento ${partnerName || 'Parceiro'} ${draftInstallments}x`;
+    } else if (draftMethod === 'crediario_proprio') {
+      surchargePct = Math.max(0, parseFloat(draftCustomFeePct.replace(',', '.')) || 0);
+      methodLabel = draftInstallments > 1 ? `Crediário Próprio ${draftInstallments}x` : 'Crediário Próprio à Vista';
+    } else if (draftMethod === 'cheque') {
+      surchargePct = Math.max(0, parseFloat(draftCustomFeePct.replace(',', '.')) || 0);
+      methodLabel = draftInstallments > 1 ? `Cheque ${draftInstallments}x` : 'Cheque à Vista';
     }
 
     // O acréscimo incide EXCLUSIVAMENTE sobre a quantia atribuída a essa forma de pagamento
     const surchargeAmount = passFeeToClient ? Math.round(((amountNum * surchargePct) / 100) * 100) / 100 : 0;
     const sliceTotal = Math.round((amountNum + surchargeAmount) * 100) / 100;
-    const installmentsCount = (draftMethod === 'cartao_parcelado' || draftMethod === 'financeira') ? draftInstallments : 1;
+    const sliceNetAmount = passFeeToClient
+      ? Math.round(amountNum * 100) / 100
+      : Math.max(0, Math.round((amountNum - (amountNum * surchargePct) / 100) * 100) / 100);
+    const installmentsCount =
+      draftMethod === 'cartao_parcelado' ||
+      draftMethod === 'financeira' ||
+      draftMethod === 'crediario_proprio' ||
+      draftMethod === 'cheque'
+        ? Math.max(1, draftInstallments)
+        : 1;
     const sliceInstallmentValue = Math.round((sliceTotal / installmentsCount) * 100) / 100;
 
     const newAllocation: PaymentAllocation = {
@@ -244,6 +277,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
       surchargePct,
       surchargeAmount,
       totalAmount: sliceTotal,
+      netAmount: sliceNetAmount,
       installmentValue: sliceInstallmentValue,
       partnerId: draftMethod === 'financeira' ? draftPartnerId : undefined,
       partnerName,
@@ -278,7 +312,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
         : `${allocations.length} Formas de Pagamento (${allocations.map(a => a.methodLabel).join(' + ')})`;
 
       const maxInstallments = Math.max(...allocations.map(a => a.installments), 1);
-      const netStoreReceives = budgetTargetValue;
+      const netStoreReceives = roundedNetStoreValue > 0 ? roundedNetStoreValue : budgetTargetValue;
       const netProfit = netStoreReceives - factoryCost;
 
       const summaryNote = `Orçamento gerado para ${clientName} no valor de ${formatBRL(finalPriceToClient)} (${mainMethodLabel}). Ambiente: ${environmentTitle.trim()}.`;
@@ -309,6 +343,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
         passFeeToClient,
         finalOrderTotal: finalPriceToClient,
         netStoreReceives,
+        netStoreValue: netStoreReceives,
         estimatedCost: factoryCost,
         estimatedProfit: netProfit,
         paymentAllocations: allocations,
@@ -612,6 +647,8 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                         <option value="cartao_vista">Cartão de Crédito à Vista</option>
                         <option value="cartao_parcelado">Cartão de Crédito Parcelado</option>
                         <option value="financeira">Financiamento / Parceiro</option>
+                        <option value="crediario_proprio">Crediário Próprio</option>
+                        <option value="cheque">Cheque</option>
                       </select>
                     </div>
 
@@ -640,14 +677,44 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                           onChange={(e) => setDraftInstallments(parseInt(e.target.value) || 1)}
                           className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
                         >
-                          {Array.from({ length: 18 }, (_, i) => i + 1).map(n => (
-                            <option key={n} value={n}>{n}x</option>
+                          {Array.from({ length: 24 }, (_, i) => i + 1).map(n => (
+                            <option key={n} value={n}>{n}x (Taxa: {resolveCardInstallmentTax(n)}%)</option>
                           ))}
                         </select>
                       </div>
                       <div className="flex items-center text-[11px] text-slate-500 pt-5">
-                        <Info className="w-3.5 h-3.5 mr-1 text-slate-400" />
-                        Taxa do cartão aplicada exclusivamente sobre esta fatia.
+                        <Info className="w-3.5 h-3.5 mr-1 text-slate-400 shrink-0" />
+                        <span>Taxa da parcela ({resolveCardInstallmentTax(draftInstallments)}%) aplicada sobre esta fatia.</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {(draftMethod === 'crediario_proprio' || draftMethod === 'cheque') && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Parcelas</label>
+                        <select
+                          value={draftInstallments}
+                          onChange={(e) => setDraftInstallments(parseInt(e.target.value) || 1)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                        >
+                          {Array.from({ length: draftMethod === 'crediario_proprio' ? 36 : 24 }, (_, i) => i + 1).map(n => (
+                            <option key={n} value={n}>{n === 1 ? '1x (À Vista)' : `${n}x`}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Taxa / Juros da Operação (%)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          max="99"
+                          value={draftCustomFeePct}
+                          onChange={(e) => setDraftCustomFeePct(e.target.value)}
+                          placeholder="0.0"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 bg-white"
+                        />
                       </div>
                     </div>
                   )}
@@ -689,7 +756,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                         onChange={(e) => setPassFeeToClient(e.target.checked)}
                         className="rounded text-emerald-600 focus:ring-emerald-500"
                       />
-                      <span>Repassar encargos/taxas para o valor final do cliente</span>
+                      <span>Repassar taxa ao cliente (desmarque se a loja absorve no líquido)</span>
                     </label>
 
                     <button
@@ -725,6 +792,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                             {alloc.method === 'cartao_vista' && <CreditCard className="w-4 h-4 text-blue-600" />}
                             {alloc.method === 'cartao_parcelado' && <CreditCard className="w-4 h-4 text-slate-700" />}
                             {alloc.method === 'financeira' && <Landmark className="w-4 h-4 text-amber-600" />}
+                            {(alloc.method === 'crediario_proprio' || alloc.method === 'cheque') && <FileText className="w-4 h-4 text-emerald-700" />}
                           </div>
                           <div>
                             <div className="font-bold text-slate-800 text-xs">{alloc.methodLabel}</div>
@@ -752,16 +820,24 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                 )}
               </div>
 
-              {/* Total Final ao Cliente */}
+              {/* Total Final ao Cliente e Valor Líquido da Loja */}
               {allocations.length > 0 && (
-                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
-                  <div>
-                    <span className="text-xs font-black uppercase text-emerald-900 block">Total Final ao Cliente</span>
-                    <span className="text-[11px] text-emerald-700">
-                      Inclui encargos de fatias parceladas repassadas
-                    </span>
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-black uppercase text-emerald-900 block">Total Final ao Cliente</span>
+                      <span className="text-[11px] text-emerald-700">
+                        {passFeeToClient ? 'Inclui encargos repassados ao cliente' : 'Parcelamento sem acréscimo ao cliente'}
+                      </span>
+                    </div>
+                    <span className="text-lg font-black text-emerald-800">{formatBRL(finalPriceToClient)}</span>
                   </div>
-                  <span className="text-lg font-black text-emerald-800">{formatBRL(finalPriceToClient)}</span>
+                  <div className="flex items-center justify-between pt-2 border-t border-emerald-200/70 text-xs">
+                    <span className="font-bold text-slate-700">
+                      Valor Líquido da Loja (Base Comissão{totalAbsorbedFee > 0 ? ` • descontado ${formatBRL(totalAbsorbedFee)} de taxa` : ''}):
+                    </span>
+                    <span className="font-black text-[#1B2B48]">{formatBRL(roundedNetStoreValue)}</span>
+                  </div>
                 </div>
               )}
             </div>
@@ -811,6 +887,10 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
                   <div className="flex justify-between py-2 text-sm font-black text-emerald-800 pt-2">
                     <span>Total da Proposta Comercial:</span>
                     <span className="text-base font-extrabold">{formatBRL(finalPriceToClient)}</span>
+                  </div>
+                  <div className="flex justify-between py-1 text-xs font-bold text-[#1B2B48] border-t border-slate-200">
+                    <span>Valor Líquido da Loja (Base Comissão):</span>
+                    <span className="font-black">{formatBRL(roundedNetStoreValue)}</span>
                   </div>
                 </div>
 
