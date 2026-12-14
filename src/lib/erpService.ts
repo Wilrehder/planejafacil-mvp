@@ -461,3 +461,24 @@ export async function cancelStoreOrder(
     return { success: false, error: err?.message || 'Erro ao cancelar contrato.' };
   }
 }
+
+/**
+ * Arquiva/remove logicamente um pedido de teste ou lançamento incorreto (exclusivo Dono da Loja / Admin)
+ */
+export async function archiveStoreOrder(
+  orderUuid: string,
+  reason: string = 'Removido pelo proprietário da loja'
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('archive_store_order', {
+      p_order_id: orderUuid,
+      p_reason: reason.trim(),
+    });
+    if (error || !data?.success) {
+      return { success: false, error: error?.message || data?.error || 'Não foi possível excluir o pedido.' };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Erro ao excluir pedido.' };
+  }
+}

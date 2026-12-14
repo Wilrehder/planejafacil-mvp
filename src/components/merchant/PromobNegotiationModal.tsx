@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   Building2,
@@ -15,10 +15,11 @@ import {
   FileText,
   AlertCircle,
   Sparkles,
-  Info
+  Info,
+  Upload
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { PromobProjectData } from '../../lib/promobParser';
+import { parsePromobXML, PromobProjectData } from '../../lib/promobParser';
 import { fetchStoreCommercialSettings, StoreCommercialSettings, DEFAULT_INSTALLMENT_TAX_TABLE } from '../../lib/expenseService';
 import { calculateAllocationNetValue } from '../../lib/teamService';
 import { 
@@ -70,7 +71,15 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
   // 3 Etapas Sequenciais: 1. Composição -> 2. Formas de Pagamento -> 3. Observações e Finalização
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  // ETAPA 1: COMPOSIÇÃO
+  // ETAPA 1: COMPOSIÇÃO (Suporte a múltiplos ambientes XML do Promob, até 10)
+  const [promobEnvironments, setPromobEnvironments] = useState<Array<{
+    id: string;
+    name: string;
+    fileName: string;
+    budgetValue: number;
+    factoryCost: number;
+  }>>([]);
+  const extraXmlInputRef = useRef<HTMLInputElement | null>(null);
   const [environmentTitle, setEnvironmentTitle] = useState<string>(
     environmentName || promobData.projectName || 'Projeto Planejado'
   );
@@ -117,7 +126,18 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setStep(1);
-      setEnvironmentTitle(environmentName || promobData.projectName || 'Projeto Planejado');
+      const initialName = environmentName || promobData.projectName || 'Ambiente 1';
+      const initialEnvs = fileName || promobData.budgetValue > 0
+        ? [{
+            id: `env-xml-0-${Date.now()}`,
+            name: initialName,
+            fileName: fileName || 'projeto_promob.xml',
+            budgetValue: promobData.budgetValue || 0,
+            factoryCost: promobData.factoryOrderCost || 0,
+          }]
+        : [];
+      setPromobEnvironments(initialEnvs);
+      setEnvironmentTitle(initialName);
       setCustomPromobPrice(promobData.budgetValue || 0);
       setDiscountPct(0);
       setItemsList(conventionalItems || []);
@@ -125,7 +145,7 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
       setAllocations([]);
       setDraftAmount('');
     }
-  }, [isOpen, environmentName, promobData.projectName, promobData.budgetValue, conventionalItems]);
+  }, [isOpen, environmentName, fileName, promobData.projectName, promobData.budgetValue, promobData.factoryOrderCost, conventionalItems]);
 
   // Carregar configurações da loja
   useEffect(() => {
@@ -160,7 +180,56 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
   const budgetTargetValue = Math.max(0, Math.round((baseValueGross - discountAmount) * 100) / 100);
 
   // Custo de fábrica Promob mantido para analytics interno
-  const factoryCost = promobData.factoryOrderCost || 0;
+  const factoryCost = promobEnvironments.length > 0
+    ? promobEnvironments.reduce((acc, e) => acc + (Number(e.factoryCost) || 0), 0)
+    : (promobData.factoryOrderCost || 0);
+
+  const syncTotalsFromEnvironments = (envs: typeof promobEnvironments) => {
+    if (envs.length > 0) {
+      const totalBudget = envs.reduce((acc, e) => acc + (Number(e.budgetValue) || 0), 0);
+      setCustomPromobPrice(Math.round(totalBudget * 100) / 100);
+      setEnvironmentTitle(envs.map((e) => e.name.trim()).filter(Boolean).join(', '));
+    }
+  };
+
+  const handleAddPromobXmlFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remainingSlots = Math.max(0, 10 - promobEnvironments.length);
+    const toProcess = files.slice(0, remainingSlots);
+    const added: typeof promobEnvironments = [];
+
+    for (let i = 0; i < toProcess.length; i++) {
+      const f = toProcess[i];
+      try {
+        const xmlText = await f.text();
+        const parsed = parsePromobXML(xmlText);
+        const baseName = f.name.replace(/\.xml$/i, '').replace(/[_-]+/g, ' ').trim();
+        added.push({
+          id: `env-xml-${Date.now()}-${i}`,
+          name: parsed?.projectName || baseName || `Ambiente ${promobEnvironments.length + i + 1}`,
+          fileName: f.name,
+          budgetValue: parsed?.budgetValue || 0,
+          factoryCost: parsed?.factoryOrderCost || 0,
+        });
+      } catch {
+        const baseName = f.name.replace(/\.xml$/i, '').replace(/[_-]+/g, ' ').trim();
+        added.push({
+          id: `env-xml-${Date.now()}-${i}`,
+          name: baseName || `Ambiente ${promobEnvironments.length + i + 1}`,
+          fileName: f.name,
+          budgetValue: 0,
+          factoryCost: 0,
+        });
+      }
+    }
+
+    const updated = [...promobEnvironments, ...added];
+    setPromobEnvironments(updated);
+    syncTotalsFromEnvironments(updated);
+  };
 
   // CÁLCULOS DA ETAPA 2 (PAGAMENTOS MULTI-MÉTODO)
   const totalAllocatedBase = allocations.reduce((acc, a) => acc + a.baseAmount, 0);
@@ -321,7 +390,8 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
         promobValue: promobBase,
         promobCost: factoryCost,
         promobProjectName: environmentTitle.trim(),
-        promobFileName: fileName,
+        promobFileName: promobEnvironments.length > 0 ? promobEnvironments.map(e => e.fileName).join(', ') : fileName,
+        promobEnvironments: promobEnvironments.length > 0 ? promobEnvironments : undefined,
         conventionalTotal,
         conventionalItems: itemsList,
         subtotal: baseValueGross,
@@ -429,22 +499,101 @@ export const PromobNegotiationModal: React.FC<PromobNegotiationModalProps> = ({
           {/* ETAPA 1: COMPOSIÇÃO */}
           {step === 1 && (
             <div className="space-y-5">
-              {/* Nome do Projeto / Ambiente (Editável, extraído do XML) */}
+              {/* Ambientes / XMLs do Promob (suporta múltiplos XMLs até 10 ambientes) */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                <label className="text-xs font-black uppercase text-[#1B2B48] flex items-center space-x-2">
-                  <Sparkles className="w-4 h-4 text-emerald-600" />
-                  <span>Nome do Ambiente / Projeto *</span>
-                </label>
-                <input
-                  type="text"
-                  value={environmentTitle}
-                  onChange={(e) => setEnvironmentTitle(e.target.value)}
-                  placeholder="Ex: Cozinha Integrada, Suíte Master, etc."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-                />
-                <p className="text-[11px] text-slate-500">
-                  Nome extraído automaticamente do projeto técnico. Você pode ajustar antes de emitir.
-                </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <label className="text-xs font-black uppercase text-[#1B2B48] flex items-center space-x-2">
+                    <Sparkles className="w-4 h-4 text-emerald-600" />
+                    <span>Ambientes do Projeto / XMLs do Promob ({promobEnvironments.length}/10)</span>
+                  </label>
+                  <div>
+                    <input
+                      ref={extraXmlInputRef}
+                      type="file"
+                      accept=".xml"
+                      multiple
+                      className="hidden"
+                      onChange={handleAddPromobXmlFiles}
+                    />
+                    <button
+                      type="button"
+                      disabled={promobEnvironments.length >= 10}
+                      onClick={() => extraXmlInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl bg-[#1B2B48] hover:bg-slate-800 disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>+ Adicionar ambiente (XML)</span>
+                    </button>
+                  </div>
+                </div>
+
+                {promobEnvironments.length > 0 && (
+                  <div className="space-y-2">
+                    {promobEnvironments.map((env, idx) => (
+                      <div key={env.id} className="grid grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-slate-200">
+                        <div className="col-span-6">
+                          <input
+                            type="text"
+                            value={env.name}
+                            onChange={(e) => {
+                              const next = promobEnvironments.map((it, i) => i === idx ? { ...it, name: e.target.value } : it);
+                              setPromobEnvironments(next);
+                              setEnvironmentTitle(next.map(x => x.name.trim()).filter(Boolean).join(', '));
+                            }}
+                            placeholder="Nome do ambiente (ex: Sala, Cozinha)"
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:border-emerald-500"
+                          />
+                          <div className="text-[10px] text-slate-400 truncate mt-0.5 pl-1">{env.fileName}</div>
+                        </div>
+                        <div className="col-span-5 relative">
+                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">R$</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={env.budgetValue || ''}
+                            onChange={(e) => {
+                              const val = parseFloat(e.target.value) || 0;
+                              const next = promobEnvironments.map((it, i) => i === idx ? { ...it, budgetValue: val } : it);
+                              setPromobEnvironments(next);
+                              syncTotalsFromEnvironments(next);
+                            }}
+                            className="w-full pl-8 pr-2 py-1.5 rounded-lg border border-slate-200 text-xs font-black text-slate-900 outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div className="col-span-1 flex justify-end">
+                          {promobEnvironments.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = promobEnvironments.filter((_, i) => i !== idx);
+                                setPromobEnvironments(next);
+                                syncTotalsFromEnvironments(next);
+                              }}
+                              className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                              title="Remover ambiente"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Resumo dos Ambientes no Pedido *
+                  </label>
+                  <input
+                    type="text"
+                    value={environmentTitle}
+                    onChange={(e) => setEnvironmentTitle(e.target.value)}
+                    placeholder="Ex: Sala, Cozinha, Dormitório Casal"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  />
+                </div>
               </div>
 
               {/* Valor do Promob (Editável) */}

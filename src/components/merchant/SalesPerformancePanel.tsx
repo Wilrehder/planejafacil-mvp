@@ -20,6 +20,7 @@ import {
   isRankingVisibleToSeller,
   computeMemberCommissionSummary,
   calculateRequiredSalesForCommission,
+  computeStoreManagerCommissionSummary,
   toggleRankingParticipant,
   STORE_ROLE_LABELS,
 } from '../../lib/teamService';
@@ -42,9 +43,9 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
 }) => {
   const isSeller = userRole === 'store_operator';
   const isManager = userRole === 'store_manager';
-  const isOwner = userRole === 'store_owner';
+  const isOwner = userRole === 'store_owner' || userRole === 'platform_admin';
   const showPersonalProjection = isSeller || isManager;
-  const canManageRanking = isOwner || isManager;
+  const canManageRanking = isOwner;
 
   const [data, setData] = useState<StoreSalesPerformance | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -112,23 +113,32 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
   const totalLost = rankingSellers.reduce((acc, s) => acc + s.lostValue, 0);
   const totalFollowUp = rankingSellers.reduce((acc, s) => acc + s.followUpCount, 0);
 
-  // Dados pessoais (para Vendedor e Gerente)
-  const personalClosedGross = myRow?.closedValue || 0;
-  const personalClosedNet = myRow?.closedNetValue ?? personalClosedGross;
-  const personalQuoted = myRow?.quotedValue || 0;
-  const personalLost = myRow?.lostValue || 0;
-  const personalFollowUp = myRow?.followUpCount || 0;
+  // Dados pessoais (para Vendedor) ou consolidados da loja (para Gerente)
   const personalGoal = myRow?.monthlyGoal || 0;
   const personalFixedPct = myRow?.commissionPct || 0;
 
-  const personalSummary = computeMemberCommissionSummary(
-    {
-      closedValue: personalClosedGross,
-      closedNetValue: personalClosedNet,
-      commissionPct: personalFixedPct,
-    },
+  const managerSummary = computeStoreManagerCommissionSummary(
+    data.sellers,
+    personalFixedPct,
     data.settings
   );
+
+  const personalClosedGross = isManager ? managerSummary.storeClosedGross : (myRow?.closedValue || 0);
+  const personalClosedNet = isManager ? managerSummary.storeClosedNet : (myRow?.closedNetValue ?? personalClosedGross);
+  const personalFollowUp = isManager ? totalFollowUp : (myRow?.followUpCount || 0);
+  const personalLost = isManager ? totalLost : (myRow?.lostValue || 0);
+  const activePersonalTiers = isManager ? managerSummary.activeTiers : commissionTiers;
+
+  const personalSummary = isManager
+    ? managerSummary
+    : computeMemberCommissionSummary(
+        {
+          closedValue: personalClosedGross,
+          closedNetValue: personalClosedNet,
+          commissionPct: personalFixedPct,
+        },
+        data.settings
+      );
 
   const { pct: goalPct, remaining: goalRemaining } = calculateGoalProgress(
     commissionBase === 'gross' ? personalClosedGross : personalClosedNet,
@@ -140,7 +150,7 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
     desiredNum,
     personalSummary.baseValue,
     commissionMode,
-    commissionTiers,
+    activePersonalTiers,
     personalFixedPct
   );
 
@@ -281,7 +291,7 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-[11px] font-bold uppercase text-slate-400">
-                  {isManager ? 'Minha Meta Pessoal do Mês' : 'Meta do Mês'} (Base{' '}
+                  {isManager ? 'Meta da Loja — Gerente' : 'Meta do Mês'} (Base{' '}
                   {commissionBase === 'gross' ? 'Bruta' : 'Líquida'})
                 </div>
                 <div className="text-2xl font-black text-[#1B2B48] mt-0.5">
@@ -333,12 +343,12 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
             </div>
 
             {/* Tabela de Faixas Escalonadas (quando ativa) */}
-            {commissionMode === 'tiered' && commissionTiers.length > 0 && (
+            {commissionMode === 'tiered' && activePersonalTiers.length > 0 && (
               <div className="pt-3 border-t border-slate-100 space-y-2">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-black uppercase text-slate-500 flex items-center gap-1">
                     <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
-                    Tabela de Faixas ({commissionBase === 'gross' ? 'Bruto' : 'Líquido'})
+                    Tabela de Faixas {isManager ? 'do Gerente ' : ''}({commissionBase === 'gross' ? 'Bruto' : 'Líquido'})
                   </span>
                   {personalSummary.nextTier && (
                     <span className="font-bold text-emerald-700">
@@ -348,7 +358,7 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
                   )}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                  {commissionTiers.map((tier, idx) => {
+                  {activePersonalTiers.map((tier, idx) => {
                     const isCurrent =
                       personalSummary.effectiveRate === tier.rate &&
                       personalSummary.baseValue >= tier.min &&
@@ -378,11 +388,15 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
               </div>
             )}
 
-            {/* Resumo pessoal do funil */}
+            {/* Resumo do funil */}
             <div className="grid grid-cols-3 gap-3 pt-2 border-t border-slate-100 text-xs">
               <div>
-                <span className="text-slate-400 font-semibold">Orçado</span>
-                <div className="font-black text-slate-800 mt-0.5">{formatCurrency(personalQuoted)}</div>
+                <span className="text-slate-400 font-semibold">
+                  {commissionBase === 'gross' ? 'Vendido (Bruto)' : 'Vendido (Líquido)'}
+                </span>
+                <div className="font-black text-emerald-700 mt-0.5">
+                  {formatCurrency(commissionBase === 'gross' ? personalClosedGross : personalClosedNet)}
+                </div>
               </div>
               <div>
                 <span className="text-slate-400 font-semibold">Acompanhamento</span>
@@ -498,7 +512,7 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
                   Ranking da Equipe & Relatório Mensal
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Orçado: <strong>{formatCurrency(totalQuoted)}</strong> · Bruto:{' '}
+                  Em Orçamento: <strong>{formatCurrency(totalQuoted)}</strong> · Bruto:{' '}
                   <strong>{formatCurrency(totalClosedGross)}</strong> · Líquido:{' '}
                   <strong className="text-emerald-700">{formatCurrency(totalClosedNet)}</strong> · Acompanhamento:{' '}
                   <strong>{totalFollowUp}</strong> · Perdido: <strong>{formatCurrency(totalLost)}</strong>
@@ -521,7 +535,7 @@ export const SalesPerformancePanel: React.FC<SalesPerformancePanelProps> = ({
               <thead>
                 <tr className="border-b border-slate-100 text-[11px] font-bold uppercase text-slate-400">
                   <th className="py-3 px-4">Participante</th>
-                  <th className="py-3 px-4 text-right">Orçado</th>
+                  <th className="py-3 px-4 text-right">Em Orçamento</th>
                   <th className="py-3 px-4 text-right">Fechado Bruto</th>
                   <th className="py-3 px-4 text-right">Fechado Líquido</th>
                   <th className="py-3 px-4 text-center">Faixa</th>

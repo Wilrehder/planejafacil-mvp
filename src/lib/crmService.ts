@@ -78,7 +78,13 @@ export async function fetchStoreLeads(storeIdOrTenantUuid: string): Promise<{
       state: raw.state,
       cep: raw.cep,
       cpf: raw.cpf || undefined,
+      rg: raw.rg || undefined,
       birthDate: raw.birthDate || undefined,
+      secondaryPhone: raw.secondaryPhone || undefined,
+      profession: raw.profession || undefined,
+      spouseName: raw.spouseName || undefined,
+      spouseBirthDate: raw.spouseBirthDate || undefined,
+      addressReference: raw.addressReference || undefined,
       billingAddress: raw.billingAddress || undefined,
       installationAddress: raw.installationAddress || undefined,
       desiredDeadline: raw.desiredDeadline || undefined,
@@ -296,7 +302,7 @@ export async function createExternalLeadManual(payload: {
   source: 'instagram' | 'google' | 'indicacao' | 'balcao';
   estimatedMin: number;
   estimatedMax: number;
-}): Promise<{ success: boolean; leadId?: string; error?: string }> {
+}): Promise<{ success: boolean; leadId?: string; assignmentId?: string; error?: string }> {
   try {
     const { data, error } = await supabase.rpc('create_external_lead', {
       p_name: payload.name.trim(),
@@ -322,6 +328,7 @@ export async function createExternalLeadManual(payload: {
     return {
       success: true,
       leadId: data.lead_id,
+      assignmentId: data.assignment_id,
     };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Erro inesperado ao criar lead externo.' };
@@ -457,5 +464,58 @@ export async function updateLeadEnvironment(
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Erro ao atualizar ambiente do lead.' };
+  }
+}
+
+/**
+ * Atualiza os campos estendidos de relacionamento e localização da Ficha Cadastral
+ */
+export async function updateLeadExtendedProfile(
+  assignmentId: string,
+  data: {
+    secondaryPhone?: string;
+    profession?: string;
+    spouseName?: string;
+    spouseBirthDate?: string;
+    addressReference?: string;
+  }
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { data: res, error } = await supabase.rpc('update_lead_extended_profile', {
+      p_assignment_id: assignmentId,
+      p_secondary_phone: data.secondaryPhone || null,
+      p_profession: data.profession || null,
+      p_spouse_name: data.spouseName || null,
+      p_spouse_birth_date: data.spouseBirthDate || null,
+      p_address_reference: data.addressReference || null,
+    });
+
+    if (error || !res?.success) {
+      return { success: false, error: error?.message || res?.error || 'Erro ao salvar dados complementares.' };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Erro inesperado ao salvar dados complementares.' };
+  }
+}
+
+/**
+ * Arquiva/remove logicamente um lead de teste ou erro de lançamento (exclusivo Dono da Loja / Admin)
+ */
+export async function archiveStoreLead(
+  assignmentId: string,
+  reason: string = 'Removido pelo proprietário da loja'
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('archive_store_lead', {
+      p_assignment_id: assignmentId,
+      p_reason: reason.trim(),
+    });
+    if (error || !data?.success) {
+      return { success: false, error: error?.message || data?.error || 'Não foi possível excluir o registro.' };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Erro ao excluir lead.' };
   }
 }

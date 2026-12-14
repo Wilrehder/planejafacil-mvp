@@ -57,6 +57,7 @@ export interface StorePerformanceSettings {
   commissionMode: CommissionMode;
   commissionBase: CommissionBase;
   commissionTiers: CommissionTier[];
+  managerCommissionTiers?: CommissionTier[] | null;
 }
 
 export interface StoreSalesPerformance {
@@ -85,6 +86,7 @@ export const STORE_ROLE_LABELS: Record<string, string> = {
   store_after_sales: 'Gerente de Pós-Venda',
   store_hr: 'Gerente de RH',
   store_projects: 'Gerente de Projetos (Liberador)',
+  store_purchasing: 'Gerente de Compras',
   store_assembler: 'Montador',
   platform_admin: 'Admin Plataforma',
 };
@@ -254,6 +256,52 @@ export function computeMemberCommissionSummary(
     effectiveRate: tiered.rate,
     nextTier: tiered.nextTier,
     remainingToNextTier: tiered.remainingToNextTier,
+  };
+}
+
+/**
+ * Calcula a meta e comissão do Gerente sobre o faturamento total da loja no mês,
+ * utilizando a tabela de faixas própria do Gerente quando configurada.
+ */
+export function computeStoreManagerCommissionSummary(
+  sellers: Array<Pick<SellerPerformanceRow, 'closedValue' | 'closedNetValue'>>,
+  managerCommissionPct: number,
+  settings?: Partial<Pick<StorePerformanceSettings, 'commissionMode' | 'commissionBase' | 'commissionTiers' | 'managerCommissionTiers'>>
+): {
+  storeClosedGross: number;
+  storeClosedNet: number;
+  activeTiers: CommissionTier[];
+  baseValue: number;
+  commission: number;
+  effectiveRate: number;
+  nextTier: CommissionTier | null;
+  remainingToNextTier: number;
+} {
+  const storeClosedGross = sellers.reduce((acc, s) => acc + Math.max(0, Number(s.closedValue) || 0), 0);
+  const storeClosedNet = sellers.reduce((acc, s) => acc + Math.max(0, Number(s.closedNetValue ?? s.closedValue) || 0), 0);
+  const hasCustomManagerTiers = Array.isArray(settings?.managerCommissionTiers) && settings.managerCommissionTiers.length > 0;
+  const activeTiers = hasCustomManagerTiers
+    ? settings!.managerCommissionTiers!
+    : (settings?.commissionTiers && settings.commissionTiers.length > 0 ? settings.commissionTiers : DEFAULT_COMMISSION_TIERS);
+
+  const summary = computeMemberCommissionSummary(
+    {
+      closedValue: storeClosedGross,
+      closedNetValue: storeClosedNet,
+      commissionPct: managerCommissionPct,
+    },
+    {
+      commissionMode: settings?.commissionMode,
+      commissionBase: settings?.commissionBase,
+      commissionTiers: activeTiers,
+    }
+  );
+
+  return {
+    storeClosedGross,
+    storeClosedNet,
+    activeTiers,
+    ...summary,
   };
 }
 
@@ -530,6 +578,13 @@ export async function fetchStoreSalesPerformance(
                 rate: Number(t.rate) || 0,
               }))
             : DEFAULT_COMMISSION_TIERS,
+          managerCommissionTiers: Array.isArray(data.settings?.managerCommissionTiers) && data.settings.managerCommissionTiers.length > 0
+            ? data.settings.managerCommissionTiers.map((t: any) => ({
+                min: Number(t.min) || 0,
+                max: t.max === null || t.max === undefined ? null : Number(t.max),
+                rate: Number(t.rate) || 0,
+              }))
+            : null,
         },
         sellers: (data.sellers || []).map((s: any) => ({
           ...s,

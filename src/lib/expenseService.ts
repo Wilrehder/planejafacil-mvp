@@ -41,6 +41,7 @@ export interface StoreCommercialSettings {
   commission_mode?: CommissionMode;
   commission_base?: CommissionBase;
   commission_tiers?: CommissionTier[];
+  manager_commission_tiers?: CommissionTier[] | null;
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -133,6 +134,33 @@ export async function toggleStoreExpenseStatus(
   }
 }
 
+export async function updateStoreExpenseDueDate(
+  expenseId: string,
+  dueDate: string,
+  referenceMonth?: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const cleanDate = dueDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      return { success: false, error: 'Data de vencimento inválida.' };
+    }
+    const { error } = await supabase
+      .from('store_expenses')
+      .update({
+        due_date: cleanDate,
+        paid_at: cleanDate,
+        reference_month: referenceMonth || cleanDate.slice(0, 7),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', expenseId);
+
+    if (error) throw error;
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Falha ao atualizar vencimento da conta.' };
+  }
+}
+
 export async function deleteStoreExpense(expenseId: string): Promise<{ success: boolean; error?: string }> {
   try {
     const { error } = await supabase
@@ -199,6 +227,13 @@ export async function fetchStoreCommercialSettings(tenantId: string): Promise<St
         max: t.max === null || t.max === undefined || t.max === '' ? null : Number(t.max),
         rate: Number(t.rate) || 0,
       })),
+      manager_commission_tiers: Array.isArray(data.manager_commission_tiers) && data.manager_commission_tiers.length > 0
+        ? data.manager_commission_tiers.map((t: any) => ({
+            min: Number(t.min) || 0,
+            max: t.max === null || t.max === undefined || t.max === '' ? null : Number(t.max),
+            rate: Number(t.rate) || 0,
+          }))
+        : null,
     };
   } catch {
     return defaultSettings;
@@ -225,6 +260,9 @@ export async function saveStoreCommercialSettings(settings: StoreCommercialSetti
     }
     if (settings.commission_tiers !== undefined) {
       payload.commission_tiers = settings.commission_tiers;
+    }
+    if (settings.manager_commission_tiers !== undefined) {
+      payload.manager_commission_tiers = settings.manager_commission_tiers;
     }
 
     const { error } = await supabase

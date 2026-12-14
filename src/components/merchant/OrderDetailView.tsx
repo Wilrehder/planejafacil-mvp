@@ -26,19 +26,23 @@ import {
   ChevronRight,
   TrendingUp,
   DollarSign,
-  Ban
+  Ban,
+  Trash2,
+  Factory
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
-import { OrderStage, StoreOrder, OrderDocumentItem } from '../../types';
+import { OrderStage, StoreOrder, OrderDocumentItem, FactoryPurchaseOrder } from '../../types';
 import {
   advanceOrderStageOnServer,
   uploadAndAttachOrderDocument,
   getOrderDocumentSignedUrl,
   updateOrderContractedValueOnServer,
   updateOrderPendencyOnServer,
-  cancelStoreOrder
+  cancelStoreOrder,
+  archiveStoreOrder
 } from '../../lib/erpService';
+import { fetchFactoryPurchaseOrders } from '../../lib/purchasingService';
 import { fetchStoreCommercialSettings, StoreCommercialSettings } from '../../lib/expenseService';
 import { formatBusinessDays } from '../../lib/customerContractService';
 import { CustomerContractModal } from './CustomerContractModal';
@@ -118,9 +122,10 @@ const STAGES: {
 ];
 
 export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack, onOrderUpdated }) => {
-  const { updateOrder, currentUser } = useApp();
+  const { updateOrder, currentUser, setMerchantTab } = useApp();
   const perms = getRolePermissions(currentUser?.role);
   const isProjectsLiberator = currentUser?.role === 'store_projects';
+  const isOwnerAdmin = currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
 
   const [activeTab, setActiveTab] = useState<TabType>('geral');
   const [selectedStageIndex, setSelectedStageIndex] = useState<number>(0);
@@ -198,12 +203,26 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
   const [pendingNotesInput, setPendingNotesInput] = useState(order.pendingNotes || '');
   const [showPendingModal, setShowPendingModal] = useState(false);
 
-  // Cancelamento de Contrato
+  // Cancelamento e Arquivamento (Exclusão Segura pelo Dono)
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReasonInput, setCancelReasonInput] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
+  const [showArchiveModal, setShowArchiveModal] = useState(false);
+  const [archiveReasonInput, setArchiveReasonInput] = useState('');
+  const [isArchiving, setIsArchiving] = useState(false);
+  const [factoryOrders, setFactoryOrders] = useState<FactoryPurchaseOrder[]>([]);
   const isOrderCancelled = order.contractStatus === 'cancelado' || !!order.cancelledAt;
   const canCancelContract = perms.canReassignLeads && !isOrderCancelled;
+
+  useEffect(() => {
+    if (perms.canViewPurchasing && order.tenantId && (order.uuid || order.id)) {
+      fetchFactoryPurchaseOrders(order.tenantId, order.uuid || undefined).then((res) => {
+        if (res.success) {
+          setFactoryOrders(res.orders.filter((po) => po.orderId === (order.uuid || order.id) || po.orderNumber === order.orderNumber));
+        }
+      });
+    }
+  }, [perms.canViewPurchasing, order.tenantId, order.uuid, order.id, order.orderNumber]);
 
   // Estados de submissão e alertas
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -840,6 +859,28 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {/* Status Operacional em Evidência */}
+            <span
+              className={`text-xs font-black px-3.5 py-1 rounded-full border flex items-center gap-1.5 shadow-2xs ${
+                order.currentStage === 'concluido'
+                  ? 'bg-emerald-600 text-white border-emerald-700'
+                  : order.currentStage === 'entrega_aceite'
+                    ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                    : order.currentStage === 'montagem'
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : order.currentStage === 'producao'
+                        ? 'bg-orange-100 text-orange-900 border-orange-300'
+                        : order.currentStage === 'projeto_aprovacao'
+                          ? 'bg-indigo-100 text-indigo-900 border-indigo-300'
+                          : order.currentStage === 'medicao'
+                            ? 'bg-blue-100 text-blue-900 border-blue-300'
+                            : 'bg-slate-800 text-white border-slate-900'
+              }`}
+            >
+              {React.createElement(STAGES[currentStageIndex]?.icon || Package, { className: 'w-3.5 h-3.5' })}
+              <span>Fase Atual: {STAGES[currentStageIndex]?.label || order.currentStage}</span>
+            </span>
+
             {/* Status do Contrato */}
             <span
               className={`text-xs font-bold px-3 py-1 rounded-full border flex items-center gap-1.5 ${
@@ -887,6 +928,22 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
               >
                 <Ban className="w-3.5 h-3.5" />
                 <span>Cancelar Contrato</span>
+              </button>
+            )}
+
+            {isOwnerAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setArchiveReasonInput('');
+                  setErrorMessage(null);
+                  setShowArchiveModal(true);
+                }}
+                className="text-xs font-bold px-3 py-1 rounded-full bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Excluir pedido de teste ou lançamento incorreto (Dono)"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Excluir</span>
               </button>
             )}
 
@@ -1239,6 +1296,58 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
       {/* CONTEÚDO DA ABA 1: VISÃO GERAL */}
       {activeTab === 'geral' && (
         <div className="space-y-6">
+          {/* RESUMO DE IMPLANTAÇÃO NA FÁBRICA (COMPRAS) */}
+          {perms.canViewPurchasing && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
+                    <Factory className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black uppercase text-slate-900">
+                      Implantação na Fábrica (Compras)
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      {factoryOrders.length === 0
+                        ? 'Nenhum ambiente implantado na fábrica ainda para este pedido.'
+                        : `${factoryOrders.length} ordem(ns) de compra implantada(s) · Custo total fábrica: R$ ${factoryOrders
+                            .reduce((acc, f) => acc + f.factoryCost, 0)
+                            .toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBack();
+                    setMerchantTab('compras');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer self-start sm:self-auto"
+                >
+                  Gerenciar Compras / Fábrica
+                </button>
+              </div>
+              {factoryOrders.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+                  {factoryOrders.map((po) => (
+                    <div key={po.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-slate-900">{po.environmentName}</span>
+                        <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-black">
+                          #{po.factoryOrderNumber}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {po.supplierName} · Custo: <strong className="text-slate-800">R$ {po.factoryCost.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* CARD HERO: PRÓXIMA AÇÃO OPERACIONAL */}
           <div className="bg-slate-900 text-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2747,6 +2856,74 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
                 className="px-4 py-2 text-xs font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl shadow-sm cursor-pointer"
               >
                 {isCancelling ? 'Cancelando...' : 'Confirmar Cancelamento'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE EXCLUSÃO / ARQUIVAMENTO SEGURO PELO DONO */}
+      {showArchiveModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-rose-700 font-black text-sm">
+                <Trash2 className="w-4 h-4" />
+                <span>Excluir Pedido — {order.orderNumber || order.id}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowArchiveModal(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Esta ação remove o pedido das listagens do ERP, relatórios de faturamento e ranking de vendas (mantendo registro interno de auditoria). Use apenas para pedidos de teste ou lançamentos duplicados/incorretos.
+            </p>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Motivo da Exclusão (opcional)
+              </label>
+              <input
+                type="text"
+                value={archiveReasonInput}
+                onChange={(e) => setArchiveReasonInput(e.target.value)}
+                placeholder="Ex.: Pedido de teste / valor lançado incorretamente"
+                className="w-full p-3 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowArchiveModal(false)}
+                className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={isArchiving}
+                onClick={async () => {
+                  setIsArchiving(true);
+                  const targetUuid = order.uuid || order.id;
+                  const res = await archiveStoreOrder(targetUuid, archiveReasonInput || 'Removido pelo proprietário da loja');
+                  setIsArchiving(false);
+                  if (!res.success) {
+                    setErrorMessage(res.error || 'Erro ao excluir pedido.');
+                    return;
+                  }
+                  setShowArchiveModal(false);
+                  onOrderUpdated?.();
+                  onBack();
+                }}
+                className="px-4 py-2 text-xs font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl shadow-sm cursor-pointer"
+              >
+                {isArchiving ? 'Excluindo...' : 'Confirmar Exclusão'}
               </button>
             </div>
           </div>

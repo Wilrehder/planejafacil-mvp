@@ -17,6 +17,7 @@ import {
   X,
   TrendingUp,
   Share2,
+  Factory,
 } from 'lucide-react';
 import type { MerchantTab } from '../../types';
 import { Logo } from '../common/Logo';
@@ -107,6 +108,17 @@ export function getAuthorizedDepartmentsForRole(
                 keywords: 'erp pedidos producao contrato medicao projeto executivo liberacao',
                 tab: 'erp' as MerchantTab,
                 icon: Package,
+              },
+            ]
+          : []),
+        ...(perms.canViewPurchasing
+          ? [
+              {
+                id: 'compras',
+                label: 'Compras & Fábrica',
+                keywords: 'compras fabrica fornecedor ordem compra implantacao custo pedido fabrica',
+                tab: 'compras' as MerchantTab,
+                icon: Factory,
               },
             ]
           : []),

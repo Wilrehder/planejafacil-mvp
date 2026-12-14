@@ -12,9 +12,25 @@ import {
   LogOut,
   FileText,
   AlertTriangle,
-  Ban
+  Ban,
+  ChevronDown,
+  Upload,
+  Trash2,
+  Package,
+  ClipboardList,
+  UserPlus
 } from 'lucide-react';
 import { cancelStoreOrder } from '../../lib/erpService';
+import {
+  saveLeadCommercialProposal,
+  updateLeadStageOnServer,
+  updateLeadRegistrationData,
+  convertLeadToOrderOnServer,
+  uploadAndAttachProposal,
+} from '../../lib/crmService';
+import { parsePromobXML } from '../../lib/promobParser';
+import { formatBusinessDays } from '../../lib/customerContractService';
+import { FactoryPurchasingView } from './FactoryPurchasingView';
 import { useApp } from '../../context/AppContext';
 import { LeadStatus, Lead } from '../../types';
 import { LeadDetailDrawer } from './LeadDetailDrawer';
@@ -79,7 +95,17 @@ export const MerchantDashboard: React.FC = () => {
   const [commissionsMonth, setCommissionsMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
   // Modal States
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const [createMode, setCreateMode] = useState<'lead' | 'orcamento' | 'pedido'>('lead');
   const [isAddLeadModalOpen, setIsAddLeadModalOpen] = useState(false);
+  const [quickXmlEnvs, setQuickXmlEnvs] = useState<Array<{
+    id: string;
+    name: string;
+    file: File;
+    budgetValue: number;
+    factoryCost: number;
+  }>>([]);
+  const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
   const [isFinancialModalOpen, setIsFinancialModalOpen] = useState(false);
   const [isViewContractModalOpen, setIsViewContractModalOpen] = useState(false);
@@ -89,17 +115,21 @@ export const MerchantDashboard: React.FC = () => {
   const [cancelReasonText, setCancelReasonText] = useState('');
   const [isCancellingFromTable, setIsCancellingFromTable] = useState(false);
 
-  // New Lead Form State
+  // New Lead / Quote / Quick Order Form State
   const [newLeadForm, setNewLeadForm] = useState({
     name: '',
     phone: '',
     email: '',
+    cpf: '',
+    address: '',
+    desiredDays: '45',
     city: '',
     state: 'SP',
     environment: 'Cozinha & Dormitório',
-    source: 'instagram' as 'instagram' | 'google' | 'indicacao' | 'balcao',
+    source: 'balcao' as 'instagram' | 'google' | 'indicacao' | 'balcao',
     estimatedMin: 15000,
     estimatedMax: 22000,
+    totalOrderValue: 0,
   });
 
   // Sincronizar tenant da loja logada (nunca fazer fallback para loja de outro cliente)
@@ -353,40 +383,113 @@ export const MerchantDashboard: React.FC = () => {
     });
   }, [baseFilteredLeads]);
 
-  const handleOpenAddLead = () => {
+  const handleOpenCreateModal = (mode: 'lead' | 'orcamento' | 'pedido') => {
+    setIsCreateMenuOpen(false);
     if (!isProPlan) {
       setIsUpgradeModalOpen(true);
-    } else {
-      setIsAddLeadModalOpen(true);
+      return;
     }
+    setCreateMode(mode);
+    setQuickXmlEnvs([]);
+    setNewLeadForm({
+      name: '',
+      phone: '',
+      email: '',
+      cpf: '',
+      address: '',
+      desiredDays: '45',
+      city: currentStore.city || '',
+      state: currentStore.state || 'SP',
+      environment: mode === 'lead' ? 'Cozinha & Dormitório' : '',
+      source: mode === 'lead' ? 'instagram' : 'balcao',
+      estimatedMin: 15000,
+      estimatedMax: 22000,
+      totalOrderValue: 0,
+    });
+    setIsAddLeadModalOpen(true);
+  };
+
+  const handleQuickXmlUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    const remaining = Math.max(0, 10 - quickXmlEnvs.length);
+    const chosen = files.slice(0, remaining);
+    const parsedList: typeof quickXmlEnvs = [];
+    for (let i = 0; i < chosen.length; i++) {
+      const file = chosen[i];
+      try {
+        const xmlText = await file.text();
+        const parsed = parsePromobXML(xmlText);
+        const cleanFileName = file.name.replace(/\.xml$/i, '').replace(/[_-]+/g, ' ').trim();
+        parsedList.push({
+          id: `qxml-${Date.now()}-${i}`,
+          name: parsed?.projectName || cleanFileName || `Ambiente ${quickXmlEnvs.length + i + 1}`,
+          file,
+          budgetValue: parsed?.budgetValue || 0,
+          factoryCost: parsed?.factoryOrderCost || 0,
+        });
+      } catch {
+        const cleanFileName = file.name.replace(/\.xml$/i, '').replace(/[_-]+/g, ' ').trim();
+        parsedList.push({
+          id: `qxml-${Date.now()}-${i}`,
+          name: cleanFileName || `Ambiente ${quickXmlEnvs.length + i + 1}`,
+          file,
+          budgetValue: 0,
+          factoryCost: 0,
+        });
+      }
+    }
+    const next = [...quickXmlEnvs, ...parsedList];
+    setQuickXmlEnvs(next);
+    const totalBudget = next.reduce((acc, item) => acc + item.budgetValue, 0);
+    const envSummary = next.map((item) => item.name.trim()).filter(Boolean).join(', ');
+    setNewLeadForm((prev) => ({
+      ...prev,
+      environment: envSummary || prev.environment,
+      estimatedMax: totalBudget > 0 ? totalBudget : prev.estimatedMax,
+      totalOrderValue: totalBudget > 0 ? totalBudget : prev.totalOrderValue,
+    }));
   };
 
   const handleCreateExternalLead = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError(null);
 
-    // Validação estrita de plano no frontend e backend
     if (!isProPlan) {
       setIsAddLeadModalOpen(false);
       setIsUpgradeModalOpen(true);
       return;
     }
 
+    setIsSubmittingCreate(true);
     try {
+      const envTitle =
+        newLeadForm.environment.trim() ||
+        quickXmlEnvs.map((q) => q.name.trim()).filter(Boolean).join(', ') ||
+        'Mobiliário sob medida';
+      const xmlTotal = quickXmlEnvs.reduce((acc, q) => acc + (Number(q.budgetValue) || 0), 0);
+      const xmlCost = quickXmlEnvs.reduce((acc, q) => acc + (Number(q.factoryCost) || 0), 0);
+      const effectiveOrderTotal =
+        createMode === 'pedido'
+          ? (Number(newLeadForm.totalOrderValue) || xmlTotal || Number(newLeadForm.estimatedMax) || 15000)
+          : (xmlTotal || Number(newLeadForm.estimatedMax) || 22000);
+      const effectiveMin = xmlCost > 0 ? xmlCost : Number(newLeadForm.estimatedMin) || effectiveOrderTotal;
+
       const { data, error } = await supabase.rpc('create_external_lead', {
         p_name: newLeadForm.name,
         p_phone: newLeadForm.phone,
-        p_environment: newLeadForm.environment,
+        p_environment: envTitle,
         p_source: newLeadForm.source,
         p_city: newLeadForm.city || currentStore.city,
         p_state_uf: newLeadForm.state || 'SP',
-        p_estimated_min: Number(newLeadForm.estimatedMin),
-        p_estimated_max: Number(newLeadForm.estimatedMax),
+        p_estimated_min: effectiveMin,
+        p_estimated_max: effectiveOrderTotal,
         p_email: newLeadForm.email || null,
       });
 
       if (error || !data?.success) {
-        const errMsg = error?.message || data?.error || 'Erro ao cadastrar lead no servidor.';
+        const errMsg = error?.message || data?.error || 'Erro ao cadastrar registro no servidor.';
         setServerError(errMsg);
         if (errMsg.includes('Plano Pro')) {
           setIsAddLeadModalOpen(false);
@@ -395,22 +498,86 @@ export const MerchantDashboard: React.FC = () => {
         return;
       }
 
-      setIsAddLeadModalOpen(false);
-      setNewLeadForm({
-        name: '',
-        phone: '',
-        email: '',
-        city: '',
-        state: 'SP',
-        environment: 'Cozinha & Dormitório',
-        source: 'instagram',
-        estimatedMin: 15000,
-        estimatedMax: 22000,
-      });
+      const assignmentId = data.assignment_id as string | undefined;
 
+      if (assignmentId && (createMode === 'orcamento' || createMode === 'pedido')) {
+        if (newLeadForm.cpf.trim() || newLeadForm.address.trim() || newLeadForm.desiredDays.trim()) {
+          await updateLeadRegistrationData(assignmentId, {
+            name: newLeadForm.name.trim(),
+            phone: newLeadForm.phone.trim(),
+            email: newLeadForm.email.trim(),
+            cpf: newLeadForm.cpf.trim(),
+            billingAddress: newLeadForm.address.trim(),
+            installationAddress: newLeadForm.address.trim(),
+            desiredDeadline: newLeadForm.desiredDays.trim()
+              ? formatBusinessDays(newLeadForm.desiredDays.trim())
+              : undefined,
+          });
+        }
+
+        const firstXml = quickXmlEnvs[0]?.file;
+        if (firstXml) {
+          await uploadAndAttachProposal(assignmentId, firstXml, activeTenantUuid);
+        }
+
+        if (quickXmlEnvs.length > 0 || createMode === 'pedido' || effectiveOrderTotal > 0) {
+          const proposalPayload = {
+            promobValue: effectiveOrderTotal,
+            promobCost: xmlCost,
+            promobFileName: quickXmlEnvs.map((q) => q.file.name).join(', ') || 'Cadastro Direto',
+            promobProjectName: envTitle,
+            promobEnvironments:
+              quickXmlEnvs.length > 0
+                ? quickXmlEnvs.map((q) => ({
+                    id: q.id,
+                    name: q.name,
+                    fileName: q.file.name,
+                    budgetValue: q.budgetValue,
+                    factoryCost: q.factoryCost,
+                  }))
+                : undefined,
+            conventionalTotal: 0,
+            subtotal: effectiveOrderTotal,
+            discountPct: 0,
+            discountAmount: 0,
+            subtotalAfterDiscount: effectiveOrderTotal,
+            paymentMethod: 'pix',
+            paymentMethodLabel: 'A definir / Pix',
+            installments: 1,
+            installmentValue: effectiveOrderTotal,
+            paymentFeePct: 0,
+            paymentFeeAmount: 0,
+            passFeeToClient: false,
+            finalOrderTotal: effectiveOrderTotal,
+            netStoreReceives: effectiveOrderTotal,
+            netStoreValue: effectiveOrderTotal,
+            estimatedCost: xmlCost,
+            estimatedProfit: effectiveOrderTotal - xmlCost,
+          };
+          await saveLeadCommercialProposal(assignmentId, proposalPayload);
+          await updateLeadStageOnServer(assignmentId, 'orcado');
+        }
+
+        if (createMode === 'pedido') {
+          await updateLeadStageOnServer(assignmentId, 'convertido');
+          const convRes = await convertLeadToOrderOnServer(assignmentId, effectiveOrderTotal);
+          setIsAddLeadModalOpen(false);
+          setQuickXmlEnvs([]);
+          await syncStoreAuthAndFetch();
+          if (convRes.success) {
+            setMerchantTab('erp');
+          }
+          return;
+        }
+      }
+
+      setIsAddLeadModalOpen(false);
+      setQuickXmlEnvs([]);
       await syncStoreAuthAndFetch();
     } catch (err: any) {
       setServerError(err?.message || 'Falha ao conectar com o banco.');
+    } finally {
+      setIsSubmittingCreate(false);
     }
   };
 
@@ -669,6 +836,12 @@ export const MerchantDashboard: React.FC = () => {
         <ConventionalFurnitureView tenantId={activeTenantUuid} />
       ) : merchantTab === 'erp' && perms.canViewErp ? (
         <MerchantERP merchantPlan={activePlan} storeId={selectedStoreId === 'all' ? 'all' : activeTenantUuid} />
+      ) : merchantTab === 'compras' && perms.canViewPurchasing ? (
+        <FactoryPurchasingView
+          tenantId={activeTenantUuid}
+          storeName={currentStore.name}
+          userName={currentUser?.fullName}
+        />
       ) : merchantTab === 'agenda' && perms.canViewAgenda ? (
         <MerchantCalendarView
           tenantId={activeTenantUuid}
@@ -820,19 +993,60 @@ export const MerchantDashboard: React.FC = () => {
                   <span>Exportar</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleOpenAddLead}
-                  className={`px-3.5 py-2 rounded-xl font-bold text-xs flex items-center space-x-1.5 transition-all shadow-2xs cursor-pointer ${
-                    isProPlan
-                      ? 'bg-[#439346] hover:bg-[#387F3B] text-white'
-                      : 'bg-slate-100 text-slate-600 border border-slate-200'
-                  }`}
-                  title={isProPlan ? 'Cadastrar novo lead externo' : 'Recurso do Plano Pro'}
-                >
-                  {isProPlan ? <Plus className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
-                  <span>Novo Lead</span>
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateMenuOpen((prev) => !prev)}
+                    className={`px-3.5 py-2 rounded-xl font-bold text-xs flex items-center space-x-1.5 transition-all shadow-2xs cursor-pointer ${
+                      isProPlan
+                        ? 'bg-[#1B2B48] hover:bg-slate-800 text-white'
+                        : 'bg-slate-100 text-slate-600 border border-slate-200'
+                    }`}
+                    title={isProPlan ? 'Criar novo lead, orçamento ou pedido' : 'Recurso do Plano Pro'}
+                  >
+                    {isProPlan ? <Plus className="w-3.5 h-3.5 text-emerald-400" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
+                    <span>Criar</span>
+                    <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+                  </button>
+
+                  {isCreateMenuOpen && (
+                    <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-2xl border border-slate-200 shadow-xl py-1.5 z-40 animate-in fade-in">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreateModal('lead')}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-bold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4 text-emerald-600" />
+                        <div>
+                          <div>Novo Lead</div>
+                          <div className="text-[10px] font-normal text-slate-400">Atendimento inicial</div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreateModal('orcamento')}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-bold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <ClipboardList className="w-4 h-4 text-blue-600" />
+                        <div>
+                          <div>Novo Orçamento</div>
+                          <div className="text-[10px] font-normal text-slate-400">Importar XMLs Promob</div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreateModal('pedido')}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-bold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Package className="w-4 h-4 text-indigo-600" />
+                        <div>
+                          <div>Novo Pedido</div>
+                          <div className="text-[10px] font-normal text-slate-400">Venda direta / balcão</div>
+                        </div>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -998,16 +1212,71 @@ export const MerchantDashboard: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 1: CADASTRAR LEAD EXTERNO (EXCLUSIVO PLANO PRO) */}
+      {/* MODAL 1: CRIAR LEAD / ORÇAMENTO / PEDIDO DIRETO */}
       {/* ========================================================================= */}
       {isAddLeadModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-6 shadow-2xl border border-slate-100">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-100">
             
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="text-base font-black text-[#1B2B48]">Cadastrar Lead Externo (CRM Pro)</h3>
-              <button onClick={() => setIsAddLeadModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <div>
+                <h3 className="text-base font-black text-[#1B2B48]">
+                  {createMode === 'pedido'
+                    ? 'Novo Pedido (Direto p/ Produção)'
+                    : createMode === 'orcamento'
+                      ? 'Novo Orçamento (Lead + Proposta)'
+                      : 'Cadastrar Lead Externo (CRM Pro)'}
+                </h3>
+                <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                  {createMode === 'pedido'
+                    ? 'Registra o cliente, anexa ambientes e abre o pedido direto na formalização.'
+                    : createMode === 'orcamento'
+                      ? 'Cadastra o lead já na etapa Orçado com XML(s) ou estimativa comercial.'
+                      : 'Adiciona um novo atendimento de loja no funil de vendas.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddLeadModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
                 <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-xl text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setCreateMode('lead')}
+                className={`py-2 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                  createMode === 'lead'
+                    ? 'bg-white text-[#1B2B48] shadow-sm'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5" /> Lead
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateMode('orcamento')}
+                className={`py-2 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                  createMode === 'orcamento'
+                    ? 'bg-white text-[#1B2B48] shadow-sm'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <ClipboardList className="w-3.5 h-3.5" /> Orçamento
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateMode('pedido')}
+                className={`py-2 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                  createMode === 'pedido'
+                    ? 'bg-white text-[#439346] shadow-sm'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <Package className="w-3.5 h-3.5" /> Pedido
               </button>
             </div>
 
@@ -1051,45 +1320,171 @@ export const MerchantDashboard: React.FC = () => {
                 </div>
               </div>
 
+              {(createMode === 'orcamento' || createMode === 'pedido') && (
+                <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1 uppercase">E-mail</label>
+                      <input
+                        type="email"
+                        placeholder="cliente@email.com"
+                        value={newLeadForm.email}
+                        onChange={(e) => setNewLeadForm({ ...newLeadForm, email: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1 uppercase">CPF / CNPJ</label>
+                      <input
+                        type="text"
+                        placeholder="000.000.000-00"
+                        value={newLeadForm.cpf}
+                        onChange={(e) => setNewLeadForm({ ...newLeadForm, cpf: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="col-span-2">
+                      <label className="block text-slate-700 font-bold mb-1 uppercase">Endereço de Instalação</label>
+                      <input
+                        type="text"
+                        placeholder="Rua, número, bairro..."
+                        value={newLeadForm.address}
+                        onChange={(e) => setNewLeadForm({ ...newLeadForm, address: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1 uppercase">Prazo (Dias Úteis)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={newLeadForm.desiredDays}
+                        onChange={(e) => setNewLeadForm({ ...newLeadForm, desiredDays: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-slate-700 font-bold uppercase">XMLs do Promob (até 10 ambientes)</label>
+                      <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer font-bold">
+                        <Upload className="w-3.5 h-3.5" /> + Adicionar ambiente
+                        <input
+                          type="file"
+                          accept=".xml"
+                          multiple
+                          onChange={handleQuickXmlUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                    {quickXmlEnvs.length > 0 ? (
+                      <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                        {quickXmlEnvs.map((env) => (
+                          <div
+                            key={env.id}
+                            className="flex items-center justify-between px-3 py-1.5 bg-white rounded-xl border border-slate-200"
+                          >
+                            <div className="truncate pr-2">
+                              <span className="font-bold text-slate-800">{env.name}</span>
+                              {env.budgetValue > 0 && (
+                                <span className="ml-2 text-emerald-700">
+                                  R$ {env.budgetValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setQuickXmlEnvs((prev) => prev.filter((item) => item.id !== env.id))}
+                              className="text-slate-400 hover:text-rose-600 p-1"
+                              title="Remover XML"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500">
+                        Opcional: anexe 1 ou vários XMLs do Promob para somar ambientes e valores automaticamente.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div>
-                <label className="block text-slate-700 font-bold mb-1 uppercase">Ambientes Desejados *</label>
+                <label className="block text-slate-700 font-bold mb-1 uppercase">
+                  Ambientes Desejados {createMode === 'lead' && quickXmlEnvs.length === 0 ? '*' : ''}
+                </label>
                 <input
                   type="text"
-                  required
+                  required={createMode === 'lead' && quickXmlEnvs.length === 0}
                   value={newLeadForm.environment}
                   onChange={(e) => setNewLeadForm({ ...newLeadForm, environment: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 outline-none focus:border-[#439346]"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {createMode === 'pedido' ? (
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1 uppercase">Orçamento Mínimo (R$)</label>
+                  <label className="block text-slate-700 font-bold mb-1 uppercase">Valor Contratado do Pedido (R$) *</label>
                   <input
                     type="number"
-                    value={newLeadForm.estimatedMin}
-                    onChange={(e) => setNewLeadForm({ ...newLeadForm, estimatedMin: Number(e.target.value) })}
+                    min={1}
+                    step="0.01"
+                    required={quickXmlEnvs.length === 0}
+                    value={newLeadForm.totalOrderValue || ''}
+                    placeholder={
+                      quickXmlEnvs.reduce((acc, q) => acc + (Number(q.budgetValue) || 0), 0) > 0
+                        ? String(quickXmlEnvs.reduce((acc, q) => acc + (Number(q.budgetValue) || 0), 0))
+                        : 'Ex: 25000'
+                    }
+                    onChange={(e) => setNewLeadForm({ ...newLeadForm, totalOrderValue: Number(e.target.value) })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 outline-none focus:border-[#439346]"
                   />
                 </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-700 font-bold mb-1 uppercase">Orçamento Mínimo (R$)</label>
+                    <input
+                      type="number"
+                      value={newLeadForm.estimatedMin}
+                      onChange={(e) => setNewLeadForm({ ...newLeadForm, estimatedMin: Number(e.target.value) })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 outline-none focus:border-[#439346]"
+                    />
+                  </div>
 
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1 uppercase">Orçamento Máximo (R$)</label>
-                  <input
-                    type="number"
-                    value={newLeadForm.estimatedMax}
-                    onChange={(e) => setNewLeadForm({ ...newLeadForm, estimatedMax: Number(e.target.value) })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 outline-none focus:border-[#439346]"
-                  />
+                  <div>
+                    <label className="block text-slate-700 font-bold mb-1 uppercase">Orçamento Máximo (R$)</label>
+                    <input
+                      type="number"
+                      value={newLeadForm.estimatedMax}
+                      onChange={(e) => setNewLeadForm({ ...newLeadForm, estimatedMax: Number(e.target.value) })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 outline-none focus:border-[#439346]"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="pt-3">
                 <button
                   type="submit"
-                  className="w-full py-3.5 rounded-xl bg-[#439346] hover:bg-[#387F3B] text-white font-extrabold uppercase tracking-wider transition-all shadow-md"
+                  disabled={isSubmittingCreate}
+                  className="w-full py-3.5 rounded-xl bg-[#439346] hover:bg-[#387F3B] disabled:opacity-60 text-white font-extrabold uppercase tracking-wider transition-all shadow-md"
                 >
-                  Salvar Lead no CRM
+                  {isSubmittingCreate
+                    ? 'Salvando...'
+                    : createMode === 'pedido'
+                      ? 'Gerar Pedido no ERP'
+                      : createMode === 'orcamento'
+                        ? 'Salvar Orçamento no CRM'
+                        : 'Salvar Lead no CRM'}
                 </button>
               </div>
 

@@ -34,7 +34,8 @@ import {
   Clock,
   Save,
   Lock,
-  Ban
+  Ban,
+  Search
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { LeadStatus, CommercialProposal, Order, isCustomerRegistrationComplete } from '../../types';
@@ -45,9 +46,12 @@ import {
   convertLeadToOrderOnServer,
   saveLeadCommercialProposal,
   updateLeadRegistrationData,
+  updateLeadExtendedProfile,
   updateLeadEnvironment,
+  archiveStoreLead,
   STORE_ID_TO_TENANT_UUID 
 } from '../../lib/crmService';
+import { lookupCep } from '../../lib/cepService';
 import { getOrderDocumentSignedUrl, cancelStoreOrder } from '../../lib/erpService';
 import { parsePromobXML, PromobProjectData } from '../../lib/promobParser';
 import { PromobNegotiationModal } from './PromobNegotiationModal';
@@ -86,15 +90,32 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
   const [isEditingRegistration, setIsEditingRegistration] = useState(false);
   const [regName, setRegName] = useState('');
   const [regPhone, setRegPhone] = useState('');
+  const [regSecondaryPhone, setRegSecondaryPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regCpf, setRegCpf] = useState('');
   const [regRg, setRegRg] = useState('');
   const [regBirthDate, setRegBirthDate] = useState('');
+  const [regProfession, setRegProfession] = useState('');
+  const [regSpouseName, setRegSpouseName] = useState('');
+  const [regSpouseBirthDate, setRegSpouseBirthDate] = useState('');
+  const [regCep, setRegCep] = useState('');
+  const [regStreet, setRegStreet] = useState('');
+  const [regNumber, setRegNumber] = useState('');
+  const [regComplement, setRegComplement] = useState('');
+  const [regNeighborhood, setRegNeighborhood] = useState('');
+  const [regCity, setRegCity] = useState('');
+  const [regState, setRegState] = useState('');
+  const [regAddressReference, setRegAddressReference] = useState('');
+  const [isLookingUpCep, setIsLookingUpCep] = useState(false);
   const [regBillingAddress, setRegBillingAddress] = useState('');
   const [regInstallationAddress, setRegInstallationAddress] = useState('');
   const [regDesiredDays, setRegDesiredDays] = useState('');
   const [isSavingRegistration, setIsSavingRegistration] = useState(false);
   const [registrationMessage, setRegistrationMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const isOwnerAdmin = currentUser?.role === 'store_owner' || currentUser?.role === 'platform_admin';
+  const [isArchiveLeadModalOpen, setIsArchiveLeadModalOpen] = useState(false);
+  const [archiveLeadReason, setArchiveLeadReason] = useState('');
+  const [isArchivingLead, setIsArchivingLead] = useState(false);
 
   // Estado do Modal de Contrato Comercial
   const [contractModalOrder, setContractModalOrder] = useState<Partial<Order> | null>(null);
@@ -121,10 +142,22 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
     if (selectedLeadForDetail) {
       setRegName(selectedLeadForDetail.name || '');
       setRegPhone(selectedLeadForDetail.phone || selectedLeadForDetail.whatsapp || '');
+      setRegSecondaryPhone(selectedLeadForDetail.secondaryPhone || '');
       setRegEmail(selectedLeadForDetail.email || '');
       setRegCpf(selectedLeadForDetail.cpf || '');
       setRegRg(selectedLeadForDetail.rg || '');
       setRegBirthDate(selectedLeadForDetail.birthDate || '');
+      setRegProfession(selectedLeadForDetail.profession || '');
+      setRegSpouseName(selectedLeadForDetail.spouseName || '');
+      setRegSpouseBirthDate(selectedLeadForDetail.spouseBirthDate || '');
+      setRegCep(selectedLeadForDetail.cep && selectedLeadForDetail.cep !== '00000-000' ? selectedLeadForDetail.cep : '');
+      setRegStreet('');
+      setRegNumber('');
+      setRegComplement('');
+      setRegNeighborhood('');
+      setRegCity(selectedLeadForDetail.city || '');
+      setRegState(selectedLeadForDetail.state || '');
+      setRegAddressReference(selectedLeadForDetail.addressReference || '');
       setRegBillingAddress(selectedLeadForDetail.billingAddress || '');
       setRegInstallationAddress(selectedLeadForDetail.installationAddress || '');
       const rawDeadline = selectedLeadForDetail.desiredDeadline || '';
@@ -139,11 +172,16 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
     selectedLeadForDetail?.id, 
     selectedLeadForDetail?.name,
     selectedLeadForDetail?.phone,
+    selectedLeadForDetail?.secondaryPhone,
     selectedLeadForDetail?.whatsapp,
     selectedLeadForDetail?.email,
     selectedLeadForDetail?.cpf, 
     selectedLeadForDetail?.rg,
     selectedLeadForDetail?.birthDate, 
+    selectedLeadForDetail?.profession,
+    selectedLeadForDetail?.spouseName,
+    selectedLeadForDetail?.spouseBirthDate,
+    selectedLeadForDetail?.addressReference,
     selectedLeadForDetail?.billingAddress, 
     selectedLeadForDetail?.installationAddress, 
     selectedLeadForDetail?.desiredDeadline
@@ -180,6 +218,67 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
 
   const hasAllRegistrationData = registrationValidation.isComplete;
 
+  const composeStructuredAddress = (parts: {
+    street?: string;
+    number?: string;
+    complement?: string;
+    neighborhood?: string;
+    city?: string;
+    state?: string;
+    cep?: string;
+    reference?: string;
+  }) => {
+    const street = (parts.street ?? regStreet).trim();
+    const num = (parts.number ?? regNumber).trim();
+    const comp = (parts.complement ?? regComplement).trim();
+    const neigh = (parts.neighborhood ?? regNeighborhood).trim();
+    const city = (parts.city ?? regCity).trim();
+    const state = (parts.state ?? regState).trim();
+    const cep = (parts.cep ?? regCep).replace(/\D/g, '');
+    const ref = (parts.reference ?? regAddressReference).trim();
+    if (!street) return '';
+    const line1 = [street, num].filter(Boolean).join(', ');
+    const line2 = [comp, neigh].filter(Boolean).join(' - ');
+    const line3 = [city, state].filter(Boolean).join(' - ');
+    const formattedCep = cep.length === 8 ? `${cep.slice(0, 5)}-${cep.slice(5)}` : cep;
+    return [line1, line2, line3, formattedCep ? `CEP: ${formattedCep}` : '', ref ? `Ref.: ${ref}` : '']
+      .filter(Boolean)
+      .join(', ');
+  };
+
+  const handleCepLookup = async (rawCepVal?: string) => {
+    const targetCep = (rawCepVal ?? regCep).replace(/\D/g, '');
+    if (targetCep.length !== 8) return;
+    setIsLookingUpCep(true);
+    const res = await lookupCep(targetCep);
+    setIsLookingUpCep(false);
+    if (res.success) {
+      const street = res.street || '';
+      const neigh = res.neighborhood || '';
+      const city = res.city || '';
+      const uf = res.state || '';
+      setRegStreet(street);
+      setRegNeighborhood(neigh);
+      setRegCity(city);
+      setRegState(uf);
+      const composed = composeStructuredAddress({
+        street,
+        neighborhood: neigh,
+        city,
+        state: uf,
+        cep: targetCep,
+      });
+      if (composed) {
+        setRegBillingAddress(composed);
+        if (!regInstallationAddress.trim()) {
+          setRegInstallationAddress(composed);
+        }
+      }
+    } else {
+      setRegistrationMessage({ type: 'error', text: res.error || 'CEP não encontrado.' });
+    }
+  };
+
   const handleSaveRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSavingRegistration(true);
@@ -206,14 +305,33 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
         return;
       }
 
+      const extRes = await updateLeadExtendedProfile(assignmentId, {
+        secondaryPhone: regSecondaryPhone.trim(),
+        profession: regProfession.trim(),
+        spouseName: regSpouseName.trim(),
+        spouseBirthDate: regSpouseBirthDate.trim(),
+        addressReference: regAddressReference.trim(),
+      });
+
+      if (!extRes.success) {
+        setRegistrationMessage({ type: 'error', text: extRes.error || 'Erro ao salvar dados complementares.' });
+        setIsSavingRegistration(false);
+        return;
+      }
+
       const updatedFields: any = {
         name: regName.trim(),
         phone: regPhone.trim(),
+        secondaryPhone: regSecondaryPhone.trim(),
         whatsapp: regPhone.trim(),
         email: regEmail.trim(),
         cpf: regCpf.trim(),
         rg: regRg.trim(),
         birthDate: regBirthDate.trim(),
+        profession: regProfession.trim(),
+        spouseName: regSpouseName.trim(),
+        spouseBirthDate: regSpouseBirthDate.trim(),
+        addressReference: regAddressReference.trim(),
         billingAddress: regBillingAddress.trim(),
         installationAddress: regInstallationAddress.trim(),
         desiredDeadline: formattedDeadline,
@@ -554,12 +672,28 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
             </span>
           </div>
 
-          <button
-            onClick={() => setSelectedLeadForDetail(null)}
-            className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center space-x-2">
+            {isOwnerAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setArchiveLeadReason('');
+                  setIsArchiveLeadModalOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Excluir lead de teste ou lançamento incorreto (Dono)"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Excluir</span>
+              </button>
+            )}
+            <button
+              onClick={() => setSelectedLeadForDetail(null)}
+              className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Content Body Grid 2-Colunas */}
@@ -1353,6 +1487,51 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">2º Telefone (Cônjuge / Recado)</label>
+                    <input
+                      type="text"
+                      value={regSecondaryPhone}
+                      onChange={(e) => setRegSecondaryPhone(e.target.value)}
+                      placeholder="(00) 00000-0000"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:border-[#439346] outline-none bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Profissão</label>
+                    <input
+                      type="text"
+                      value={regProfession}
+                      onChange={(e) => setRegProfession(e.target.value)}
+                      placeholder="Ex: Médico, Professor, Empresário"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:border-[#439346] outline-none bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Cônjuge / Parceiro(a)</label>
+                    <input
+                      type="text"
+                      value={regSpouseName}
+                      onChange={(e) => setRegSpouseName(e.target.value)}
+                      placeholder="Nome do cônjuge"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:border-[#439346] outline-none bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Aniversário do Cônjuge (Agenda)</label>
+                    <input
+                      type="date"
+                      value={regSpouseBirthDate}
+                      onChange={(e) => setRegSpouseBirthDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:border-[#439346] outline-none bg-white"
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <div className="flex justify-between items-center mb-1">
@@ -1395,8 +1574,129 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
               {/* Endereços e Prazos */}
               <div className="space-y-3 pt-3 border-t border-slate-100">
                 <span className="text-[10px] uppercase font-black tracking-wider text-slate-400 block">
-                  Endereços & Prazos Contratuais
+                  Endereços (Busca por CEP) & Prazos Contratuais
                 </span>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">CEP</label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={regCep}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setRegCep(val);
+                            if (val.replace(/\D/g, '').length === 8) {
+                              handleCepLookup(val);
+                            }
+                          }}
+                          placeholder="00000-000"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-[#439346]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleCepLookup()}
+                          disabled={isLookingUpCep}
+                          className="px-2.5 py-2 rounded-xl bg-[#1B2B48] text-white text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+                          title="Buscar endereço pelo CEP"
+                        >
+                          {isLookingUpCep ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Logradouro / Rua</label>
+                      <input
+                        type="text"
+                        value={regStreet}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setRegStreet(v);
+                          const c = composeStructuredAddress({ street: v });
+                          if (c) setRegBillingAddress(c);
+                        }}
+                        placeholder="Preenchido automaticamente pelo CEP"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Número</label>
+                      <input
+                        type="text"
+                        value={regNumber}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setRegNumber(v);
+                          const c = composeStructuredAddress({ number: v });
+                          if (c) setRegBillingAddress(c);
+                        }}
+                        placeholder="Ex: 21"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Complemento</label>
+                      <input
+                        type="text"
+                        value={regComplement}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setRegComplement(v);
+                          const c = composeStructuredAddress({ complement: v });
+                          if (c) setRegBillingAddress(c);
+                        }}
+                        placeholder="Apto, Bloco..."
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Bairro</label>
+                      <input
+                        type="text"
+                        value={regNeighborhood}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setRegNeighborhood(v);
+                          const c = composeStructuredAddress({ neighborhood: v });
+                          if (c) setRegBillingAddress(c);
+                        }}
+                        placeholder="Bairro"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Cidade / UF</label>
+                      <input
+                        type="text"
+                        value={regCity ? `${regCity}${regState ? ` - ${regState}` : ''}` : ''}
+                        onChange={(e) => setRegCity(e.target.value)}
+                        placeholder="Cidade - UF"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white outline-none focus:border-[#439346]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-600 block mb-1">Ponto de Referência (Entrega / Montagem)</label>
+                    <input
+                      type="text"
+                      value={regAddressReference}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setRegAddressReference(v);
+                        const c = composeStructuredAddress({ reference: v });
+                        if (c) setRegBillingAddress(c);
+                      }}
+                      placeholder="Ex: Próximo ao mercado / portão branco"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white outline-none focus:border-[#439346]"
+                    />
+                  </div>
+                </div>
 
                 <div>
                   <div className="flex justify-between items-center mb-1">
@@ -1595,6 +1895,70 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ onLeadUpdate
                 className="px-4 py-2 text-xs font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl shadow-sm cursor-pointer"
               >
                 {isCancellingOrder ? 'Cancelando...' : 'Confirmar Cancelamento'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Exclusão / Arquivamento Seguro do Lead pelo Dono */}
+      {isArchiveLeadModalOpen && (
+        <div className="fixed inset-0 z-70 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-rose-700 font-black text-sm">
+                <Trash2 className="w-4 h-4" />
+                <span>Excluir Lead / Registro — {lead.name}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsArchiveLeadModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Remove este lead (e eventual pedido de teste vinculado) das listagens, ranking e métricas da loja, preservando registro interno de auditoria.
+            </p>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Motivo da Exclusão (opcional)
+              </label>
+              <input
+                type="text"
+                value={archiveLeadReason}
+                onChange={(e) => setArchiveLeadReason(e.target.value)}
+                placeholder="Ex.: Cadastro de teste / valor lançado incorretamente"
+                className="w-full p-3 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsArchiveLeadModalOpen(false)}
+                className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={isArchivingLead}
+                onClick={async () => {
+                  setIsArchivingLead(true);
+                  const res = await archiveStoreLead(assignmentId, archiveLeadReason || 'Removido pelo proprietário da loja');
+                  setIsArchivingLead(false);
+                  if (!res.success) {
+                    setValidationError(res.error || 'Erro ao excluir lead.');
+                    return;
+                  }
+                  setIsArchiveLeadModalOpen(false);
+                  setSelectedLeadForDetail(null);
+                  onLeadUpdated?.();
+                }}
+                className="px-4 py-2 text-xs font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl shadow-sm cursor-pointer"
+              >
+                {isArchivingLead ? 'Excluindo...' : 'Confirmar Exclusão'}
               </button>
             </div>
           </div>

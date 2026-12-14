@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Calendar, CheckCircle2, Clock, Plus } from 'lucide-react';
-import { StoreExpense, toggleStoreExpenseStatus } from '../../lib/expenseService';
+import { StoreExpense, toggleStoreExpenseStatus, updateStoreExpenseDueDate } from '../../lib/expenseService';
 import { formatCurrency } from '../../lib/formatters';
 
 interface PayablesCalendarPanelProps {
@@ -17,6 +17,8 @@ export const PayablesCalendarPanel: React.FC<PayablesCalendarPanelProps> = ({
   onAddNew,
 }) => {
   const [yearNum, monthNum] = month.split('-').map(Number);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const [editingDateVal, setEditingDateVal] = useState<string>('');
   const daysInMonth = useMemo(() => new Date(yearNum, monthNum, 0).getDate(), [yearNum, monthNum]);
   const firstWeekday = useMemo(() => new Date(yearNum, monthNum - 1, 1).getDay(), [yearNum, monthNum]);
 
@@ -45,6 +47,15 @@ export const PayablesCalendarPanel: React.FC<PayablesCalendarPanelProps> = ({
     const next = exp.status === 'pago' ? 'pendente' : 'pago';
     const res = await toggleStoreExpenseStatus(exp.id, next);
     if (res.success) onRefresh();
+  };
+
+  const handleSaveDueDate = async (expenseId: string) => {
+    if (!editingDateVal) return;
+    const res = await updateStoreExpenseDueDate(expenseId, editingDateVal);
+    if (res.success) {
+      setEditingExpenseId(null);
+      onRefresh();
+    }
   };
 
   return (
@@ -130,9 +141,42 @@ export const PayablesCalendarPanel: React.FC<PayablesCalendarPanelProps> = ({
                 >
                   <div>
                     <div className="font-bold text-slate-900">{exp.description}</div>
-                    <div className="text-[11px] text-slate-500">
-                      Venc.: {dateLabel || '—'} · {exp.expense_type === 'fixo' ? 'Custo Fixo' : 'Variável'}
-                    </div>
+                    {editingExpenseId === exp.id ? (
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <input
+                          type="date"
+                          value={editingDateVal}
+                          onChange={(e) => setEditingDateVal(e.target.value)}
+                          className="px-2 py-0.5 rounded border border-slate-300 text-[11px] font-bold bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveDueDate(exp.id)}
+                          className="px-2 py-0.5 rounded bg-[#439346] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          Salvar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingExpenseId(null)}
+                          className="text-[10px] text-slate-400 hover:text-slate-700 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingExpenseId(exp.id);
+                          setEditingDateVal(exp.due_date || exp.paid_at || `${month}-01`);
+                        }}
+                        className="text-[11px] text-slate-500 hover:text-[#1B2B48] hover:underline cursor-pointer text-left"
+                        title="Alterar dia de vencimento"
+                      >
+                        Venc.: {dateLabel || '—'} · {exp.expense_type === 'fixo' ? 'Custo Fixo' : 'Variável'} (alterar)
+                      </button>
+                    )}
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0">
                     <span className="font-black text-slate-800">{formatCurrency(exp.amount)}</span>
@@ -158,3 +202,4 @@ export const PayablesCalendarPanel: React.FC<PayablesCalendarPanelProps> = ({
     </div>
   );
 };
+
