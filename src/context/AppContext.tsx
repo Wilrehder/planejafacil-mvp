@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { supabase } from '../lib/supabase';
 import { getCurrentUserContext, signOutUser, AuthenticatedUserContext } from '../lib/authService';
@@ -152,6 +152,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Supabase Auth Session & Definite Profile
   const [currentUser, setCurrentUser] = useState<AuthenticatedUserContext | null>(null);
+  const lastAuthUserIdRef = useRef<string | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isMustChangePasswordOpen, setIsMustChangePasswordOpen] = useState(false);
   const isHomologationMode = import.meta.env.VITE_APP_ENV === 'homologation';
@@ -178,7 +179,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const { data, error } = await supabase.rpc('get_all_leads_sync');
       if (!error && data?.success && Array.isArray(data.leads)) {
-        setLeads(data.leads);
+        setLeads(data.leads.filter((l: Lead) => !l.isExternal));
       }
     } catch (err) {
       console.warn('Erro ao sincronizar leads com o banco:', err);
@@ -232,6 +233,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     getCurrentUserContext().then((ctx) => {
       if (!isMounted || !ctx) return;
+      lastAuthUserIdRef.current = ctx.userId;
       setCurrentUser(ctx);
       if (ctx.role === 'platform_admin') {
         setRole('admin');
@@ -249,6 +251,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (event === 'SIGNED_OUT' || !session) {
         if (isMounted) {
+          lastAuthUserIdRef.current = null;
           setCurrentUser(null);
           setLeads([]);
           setStoreApplications([]);
@@ -258,17 +261,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setConsumerTab('landing');
         }
       } else if (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        const sessionUserId = session.user?.id || null;
+        const isSameAuthenticatedUser = Boolean(
+          lastAuthUserIdRef.current && sessionUserId && lastAuthUserIdRef.current === sessionUserId
+        );
+
         const ctx = await getCurrentUserContext();
         if (isMounted && ctx) {
+          lastAuthUserIdRef.current = ctx.userId;
           setCurrentUser(ctx);
-          refreshStores();
-          if (ctx.role === 'platform_admin') {
-            setRole('admin');
-            refreshLeads();
-            refreshApplications();
-          } else if (isMerchantRole(ctx.role)) {
-            setRole('merchant');
-            setMerchantTab(getDefaultMerchantTab(ctx.role));
+          if (!isSameAuthenticatedUser) {
+            refreshStores();
+            if (ctx.role === 'platform_admin') {
+              setRole('admin');
+              refreshLeads();
+              refreshApplications();
+            } else if (isMerchantRole(ctx.role)) {
+              setRole('merchant');
+              setMerchantTab(getDefaultMerchantTab(ctx.role));
+            }
           }
           if (event === 'PASSWORD_RECOVERY' || ctx.mustChangePassword) {
             setIsMustChangePasswordOpen(true);
@@ -284,6 +295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const loginSuccess = (context: AuthenticatedUserContext) => {
+    lastAuthUserIdRef.current = context.userId;
     setCurrentUser(context);
     refreshStores();
     if (context.role === 'platform_admin') {

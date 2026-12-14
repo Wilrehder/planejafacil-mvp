@@ -19,6 +19,7 @@ export const STORE_ROLES: StoreUserRole[] = [
   'store_after_sales',
   'store_hr',
   'store_projects',
+  'store_purchasing',
   'store_assembler',
 ];
 
@@ -77,6 +78,15 @@ export const STORE_ROLE_META: Record<StoreUserRole, RoleMeta> = {
     badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
     defaultTab: 'erp',
   },
+  store_purchasing: {
+    role: 'store_purchasing',
+    label: 'Gerente de Compras',
+    shortLabel: 'Compras / Fábrica',
+    group: 'Admin & Operacional',
+    description: 'Implantação de ambientes na fábrica, vínculo de nº do pedido fábrica e ordens de compra.',
+    badgeClass: 'bg-indigo-50 text-indigo-900 border-indigo-200',
+    defaultTab: 'compras',
+  },
   store_assembler: {
     role: 'store_assembler',
     label: 'Montador',
@@ -97,6 +107,8 @@ export interface RolePermissions {
   canViewAllStoreOrders: boolean;
   canAdvanceOrderStages: boolean;
   canUploadExecutiveProject: boolean;
+  canViewPurchasing: boolean;
+  canManagePurchasing: boolean;
   canManageTechnicalAssistance: boolean;
   canViewTechnicalAssistance: boolean;
   canViewAgenda: boolean;
@@ -129,6 +141,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
       canViewAllStoreOrders: true,
       canAdvanceOrderStages: true,
       canUploadExecutiveProject: true,
+      canViewPurchasing: true,
+      canManagePurchasing: true,
       canManageTechnicalAssistance: true,
       canViewTechnicalAssistance: true,
       canViewAgenda: true,
@@ -160,6 +174,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canViewAllStoreOrders: true,
         canAdvanceOrderStages: true,
         canUploadExecutiveProject: true,
+        canViewPurchasing: false,
+        canManagePurchasing: false,
         canManageTechnicalAssistance: true,
         canViewTechnicalAssistance: true,
         canViewAgenda: true,
@@ -189,6 +205,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canViewAllStoreOrders: false, // Vendedor vê apenas os pedidos de suas vendas
         canAdvanceOrderStages: false,
         canUploadExecutiveProject: false,
+        canViewPurchasing: false,
+        canManagePurchasing: false,
         canManageTechnicalAssistance: false,
         canViewTechnicalAssistance: true,
         canViewAgenda: true,
@@ -218,6 +236,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canViewAllStoreOrders: true,
         canAdvanceOrderStages: true,
         canUploadExecutiveProject: false,
+        canViewPurchasing: false,
+        canManagePurchasing: false,
         canManageTechnicalAssistance: true,
         canViewTechnicalAssistance: true,
         canViewAgenda: true,
@@ -247,6 +267,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canViewAllStoreOrders: false,
         canAdvanceOrderStages: false,
         canUploadExecutiveProject: false,
+        canViewPurchasing: false,
+        canManagePurchasing: false,
         canManageTechnicalAssistance: false,
         canViewTechnicalAssistance: false,
         canViewAgenda: false,
@@ -276,6 +298,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canViewAllStoreOrders: true,
         canAdvanceOrderStages: true,
         canUploadExecutiveProject: true,
+        canViewPurchasing: false,
+        canManagePurchasing: false,
         canManageTechnicalAssistance: false,
         canViewTechnicalAssistance: true,
         canViewAgenda: false,
@@ -284,6 +308,37 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canViewConventionalFurniture: false,
         canEditConventionalFurniture: false,
         canViewPromobCosts: false,
+        canViewTeam: false,
+        canManageTeam: false,
+        canManageOwners: false,
+        canViewCommissionsPanel: false,
+        canViewFinancialDre: false,
+        canEditCommercialSettings: false,
+        canViewCommercialSettings: false,
+        canViewB2BBilling: false,
+        isMobileAssemblerOnly: false,
+      };
+
+    case 'store_purchasing':
+      return {
+        canViewCrm: false,
+        canCreateOrEditLeads: false,
+        canReassignLeads: false,
+        canManageLeadQueue: false,
+        canViewErp: true,
+        canViewAllStoreOrders: true,
+        canAdvanceOrderStages: false,
+        canUploadExecutiveProject: false,
+        canViewPurchasing: true,
+        canManagePurchasing: true,
+        canManageTechnicalAssistance: false,
+        canViewTechnicalAssistance: false,
+        canViewAgenda: false,
+        canCreateLogisticsSchedule: false,
+        canViewPayablesInAgenda: false,
+        canViewConventionalFurniture: false,
+        canEditConventionalFurniture: false,
+        canViewPromobCosts: true,
         canViewTeam: false,
         canManageTeam: false,
         canManageOwners: false,
@@ -305,6 +360,8 @@ export function getRolePermissions(role?: string | null): RolePermissions {
         canViewAllStoreOrders: true, // Pode pesquisar pedidos da loja e baixar PDF do projeto
         canAdvanceOrderStages: true,
         canUploadExecutiveProject: false,
+        canViewPurchasing: false,
+        canManagePurchasing: false,
         canManageTechnicalAssistance: false,
         canViewTechnicalAssistance: true,
         canViewAgenda: false,
@@ -341,6 +398,8 @@ export function canAccessMerchantTab(role: string | null | undefined, tab: Merch
       return p.canViewConventionalFurniture;
     case 'erp':
       return p.canViewErp;
+    case 'compras':
+      return p.canViewPurchasing;
     case 'agenda':
       return p.canViewAgenda;
     case 'assistencia':

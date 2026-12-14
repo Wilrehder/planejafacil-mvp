@@ -58,7 +58,7 @@ export interface SimulatorState {
 }
 
 export type AdminTab = 'finance' | 'routing' | 'stores' | 'radar' | 'settings';
-export type MerchantTab = 'dashboard' | 'leads' | 'fila' | 'erp' | 'agenda' | 'assistencia' | 'equipe' | 'comissoes' | 'analytics' | 'settings' | 'meta' | 'moveis_convencionais';
+export type MerchantTab = 'dashboard' | 'leads' | 'fila' | 'erp' | 'compras' | 'agenda' | 'assistencia' | 'equipe' | 'comissoes' | 'analytics' | 'settings' | 'meta' | 'moveis_convencionais';
 export type LeadStatus = 'novo' | 'em_atendimento' | 'orcado' | 'em_acompanhamento' | 'convertido' | 'perdido';
 
 export type OrderStage = 'formalizacao_contratual' | 'medicao' | 'projeto_aprovacao' | 'producao' | 'montagem' | 'entrega_aceite' | 'concluido';
@@ -228,6 +228,13 @@ export interface CommercialProposal {
   promobCost?: number;
   promobFileName?: string;
   promobProjectName?: string;
+  promobEnvironments?: Array<{
+    id: string;
+    name: string;
+    fileName: string;
+    budgetValue: number;
+    factoryCost: number;
+  }>;
   conventionalTotal: number;
   conventionalItems?: Array<{
     id: string;
@@ -280,6 +287,11 @@ export interface Lead {
   cpf?: string;
   rg?: string;
   birthDate?: string;
+  secondaryPhone?: string;
+  profession?: string;
+  spouseName?: string;
+  spouseBirthDate?: string;
+  addressReference?: string;
   billingAddress?: string;
   installationAddress?: string;
   desiredDeadline?: string;
@@ -720,7 +732,39 @@ export type StoreUserRole =
   | 'store_after_sales'
   | 'store_hr'
   | 'store_projects'
+  | 'store_purchasing'
   | 'store_assembler';
+
+export interface FactorySubOrder {
+  id: string;
+  supplierName: string;
+  factoryOrderNumber: string;
+  amount: number;
+}
+
+export interface FactoryPurchaseOrder {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  orderNumber?: string;
+  environmentName: string;
+  supplierName: string;
+  factoryOrderNumber: string;
+  subOrders: FactorySubOrder[];
+  factoryCost: number;
+  paymentMethod?: string;
+  paymentInstitution?: string;
+  paymentTermDays: number;
+  expectedDeliveryDate?: string;
+  deliveryTermDays: number;
+  deliveryAddress?: string;
+  notes?: string;
+  status: 'implantado' | 'faturado' | 'recebido' | 'cancelado';
+  createdBy?: string;
+  createdByName?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
 
 export interface EmployeeProfile {
   registrationNumber?: string;

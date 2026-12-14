@@ -25,12 +25,15 @@ import {
   fetchStoreExpenses,
   createStoreExpense,
   deleteStoreExpense,
+  updateStoreExpenseDueDate,
   fetchStoreCommercialSettings,
   saveStoreCommercialSettings,
   StoreExpense,
   StoreCommercialSettings,
   CATEGORY_LABELS,
 } from '../../lib/expenseService';
+import { fetchStoreOrders } from '../../lib/erpService';
+import { fetchStoreLeads } from '../../lib/crmService';
 import { SalesPerformancePanel } from './SalesPerformancePanel';
 import { getRolePermissions } from '../../lib/permissions';
 
@@ -43,9 +46,13 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
 
   const activeTenantId = storeId || currentUser?.tenantId || 'a85abd35-5e55-4c52-a6e9-6c79401c57a1';
 
-  // Despesas & Configurações Comerciais
+  // Despesas, Pedidos reais, Leads reais & Configurações Comerciais
   const [expenses, setExpenses] = useState<StoreExpense[]>([]);
+  const [storeOrders, setStoreOrders] = useState<StoreOrder[]>([]);
+  const [storeLeads, setStoreLeads] = useState<Lead[]>([]);
   const [loadingExpenses, setLoadingExpenses] = useState(false);
+  const [editingDueDateId, setEditingDueDateId] = useState<string | null>(null);
+  const [editingDueDateVal, setEditingDueDateVal] = useState<string>('');
   const [commercialSettings, setCommercialSettings] = useState<StoreCommercialSettings>({
     tenant_id: activeTenantId,
     max_discount_percentage: 10.0,
@@ -60,6 +67,7 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
 
   // Form State para Nova Despesa
   const currentMonthStr = new Date().toISOString().slice(0, 7); // 'YYYY-MM'
+  const todayDateStr = new Date().toISOString().split('T')[0];
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [newExpense, setNewExpense] = useState({
     description: '',
@@ -67,18 +75,23 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
     expense_type: 'fixo' as StoreExpense['expense_type'],
     amount: 1500,
     reference_month: currentMonthStr,
-    paid_at: new Date().toISOString().split('T')[0],
+    due_date: todayDateStr,
+    paid_at: todayDateStr,
   });
 
-  // Carregar dados de despesas e regras comerciais
+  // Carregar dados reais de despesas, pedidos do ERP, leads do CRM e regras comerciais
   const loadData = async () => {
     setLoadingExpenses(true);
-    const [expRes, setRes] = await Promise.all([
+    const [expRes, setRes, ordRes, leadsRes] = await Promise.all([
       fetchStoreExpenses(activeTenantId, selectedMonth),
       fetchStoreCommercialSettings(activeTenantId),
+      fetchStoreOrders(activeTenantId),
+      fetchStoreLeads(activeTenantId),
     ]);
     if (expRes.success) setExpenses(expRes.expenses);
     setCommercialSettings(setRes);
+    if (ordRes.success) setStoreOrders(ordRes.orders);
+    if (leadsRes.success) setStoreLeads(leadsRes.leads);
     setLoadingExpenses(false);
   };
 
@@ -86,32 +99,33 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
     loadData();
   }, [activeTenantId, selectedMonth]);
 
-  // Cálculos Básicos
-  const totalLeads = leads.length;
-  const convertedLeads = leads.filter((l) => l.status === 'convertido');
-  const conversionRate = totalLeads > 0 ? (convertedLeads.length / totalLeads) * 100 : 0;
+  const effectiveLeads = storeLeads.length > 0 ? storeLeads : leads;
+  const effectiveOrders = storeOrders.length > 0 ? storeOrders : orders;
 
-  // Pipeline (Em Atendimento + Orçado)
-  const pipelineLeads = leads.filter((l) => l.status === 'em_atendimento' || l.status === 'orcado');
-  const pipelineValue = pipelineLeads.reduce((acc, l) => acc + (l.estimatedMax || 0), 0);
+  // Pipeline (Em Atendimento + Orçado + Em Acompanhamento)
+  const pipelineLeads = effectiveLeads.filter(
+    (l) => l.status === 'em_atendimento' || l.status === 'orcado' || l.status === 'em_acompanhamento'
+  );
+  const pipelineValue = pipelineLeads.reduce(
+    (acc, l) => acc + (Number(l.commercialProposal?.finalOrderTotal) || Number(l.estimatedMax) || 0),
+    0
+  );
 
-  // Faturamento e Pedidos
-  const totalSalesValue = orders.reduce((acc, o) => acc + (o.contractedValue || o.totalValue || 0), 0);
-  const averageTicket = orders.length > 0 ? totalSalesValue / orders.length : 0;
-
-  // Comparativo de Vendas
-  const latestOrderDate = orders.reduce((latest, o) => {
-    const d = new Date(o.createdAt);
-    return d > latest ? d : latest;
-  }, new Date(0));
-
-  const now = latestOrderDate.getTime() === 0 ? new Date() : latestOrderDate;
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
-
-  const ordersThisMonth = orders.filter((o) => {
-    const d = new Date(o.createdAt);
-    return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+  // Faturamento Real do Mês Selecionado (exclui cancelados e inclui formalizados via assinatura digital ou PDF físico)
+  const activeOrders = effectiveOrders.filter(
+    (o) => !o.cancelledAt && o.contractStatus !== 'cancelado'
+  );
+  const ordersThisMonth = activeOrders.filter((o) => {
+    const orderMonth = (o.createdAt || '').slice(0, 7);
+    const isInSelectedMonth = orderMonth ? orderMonth === selectedMonth : true;
+    const isFormalized =
+      o.contractStatus === 'assinado' ||
+      o.contractStatus === 'assinado_eletronico' ||
+      o.contractStatus === 'assinado_externo' ||
+      Boolean(o.contractSignedAt) ||
+      o.currentStage !== 'formalizacao_contratual' ||
+      Boolean(o.documents?.some((d) => d.stage === 'contrato' || d.docType === 'contrato_assinado'));
+    return isInSelectedMonth && isFormalized;
   });
 
   const salesThisMonth = ordersThisMonth.reduce(
@@ -130,14 +144,18 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
     e.preventDefault();
     if (!newExpense.description.trim() || newExpense.amount <= 0) return;
 
+    const effectiveDueDate = newExpense.due_date || newExpense.paid_at || todayDateStr;
+    const effectiveMonth = newExpense.reference_month || effectiveDueDate.slice(0, 7);
+
     const res = await createStoreExpense({
       tenant_id: activeTenantId,
       description: newExpense.description,
       category: newExpense.category,
       expense_type: newExpense.expense_type,
       amount: Number(newExpense.amount),
-      reference_month: newExpense.reference_month,
-      paid_at: newExpense.paid_at,
+      reference_month: effectiveMonth,
+      due_date: effectiveDueDate,
+      paid_at: effectiveDueDate,
     });
 
     if (res.success) {
@@ -148,10 +166,22 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
         expense_type: 'fixo',
         amount: 1500,
         reference_month: selectedMonth,
-        paid_at: new Date().toISOString().split('T')[0],
+        due_date: todayDateStr,
+        paid_at: todayDateStr,
       });
       setActionSuccess('Despesa lançada com sucesso!');
       setTimeout(() => setActionSuccess(null), 3500);
+      loadData();
+    }
+  };
+
+  const handleSaveInlineDueDate = async (expenseId: string) => {
+    if (!editingDueDateVal) return;
+    const res = await updateStoreExpenseDueDate(expenseId, editingDueDateVal);
+    if (res.success) {
+      setEditingDueDateId(null);
+      setActionSuccess('Data de vencimento atualizada com sucesso!');
+      setTimeout(() => setActionSuccess(null), 3000);
       loadData();
     }
   };
@@ -374,7 +404,7 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
                   <th className="py-2.5 px-3">Descrição da Despesa</th>
                   <th className="py-2.5 px-3">Categoria</th>
                   <th className="py-2.5 px-3">Tipo</th>
-                  <th className="py-2.5 px-3">Data</th>
+                  <th className="py-2.5 px-3">Vencimento</th>
                   <th className="py-2.5 px-3 text-right">Valor</th>
                   <th className="py-2.5 px-3 text-center">Ação</th>
                 </tr>
@@ -399,7 +429,45 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
                         {exp.expense_type}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-slate-500">{exp.paid_at}</td>
+                    <td className="py-3 px-3 text-slate-500">
+                      {editingDueDateId === exp.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="date"
+                            value={editingDueDateVal}
+                            onChange={(e) => setEditingDueDateVal(e.target.value)}
+                            className="px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold text-slate-800 bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveInlineDueDate(exp.id)}
+                            className="px-2 py-1 rounded-lg bg-[#439346] text-white text-[10px] font-black cursor-pointer"
+                          >
+                            OK
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingDueDateId(null)}
+                            className="px-1.5 py-1 text-slate-400 hover:text-slate-700 text-[10px] font-bold cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingDueDateId(exp.id);
+                            setEditingDueDateVal(exp.due_date || exp.paid_at || todayDateStr);
+                          }}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1B2B48] hover:underline cursor-pointer"
+                          title="Clique para alterar o dia de vencimento"
+                        >
+                          <Calendar className="w-3 h-3 text-slate-400" />
+                          <span>{(exp.due_date || exp.paid_at || '').split('-').reverse().join('/')}</span>
+                        </button>
+                      )}
+                    </td>
                     <td className="py-3 px-3 font-extrabold text-red-600 text-right">
                       - {formatCurrency(exp.amount)}
                     </td>
@@ -541,18 +609,39 @@ export const MerchantAnalytics: React.FC<MerchantAnalyticsProps> = ({ storeId })
 
                 <div>
                   <label className="block text-[11px] font-extrabold text-slate-700 uppercase mb-1">
-                    Mês de Referência
+                    Data de Vencimento *
                   </label>
                   <input
-                    type="month"
+                    type="date"
                     required
-                    value={newExpense.reference_month}
-                    onChange={(e) =>
-                      setNewExpense({ ...newExpense, reference_month: e.target.value })
-                    }
+                    value={newExpense.due_date}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewExpense({
+                        ...newExpense,
+                        due_date: val,
+                        paid_at: val,
+                        reference_month: val ? val.slice(0, 7) : newExpense.reference_month,
+                      });
+                    }}
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-[#439346]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-700 uppercase mb-1">
+                  Mês de Referência
+                </label>
+                <input
+                  type="month"
+                  required
+                  value={newExpense.reference_month}
+                  onChange={(e) =>
+                    setNewExpense({ ...newExpense, reference_month: e.target.value })
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-[#439346]"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">

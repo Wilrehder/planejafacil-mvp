@@ -12,8 +12,8 @@ import {
 import { STORE_ROLE_LABELS } from '../lib/teamService';
 import { getAuthorizedDepartmentsForRole } from '../components/merchant/MerchantSidebar';
 
-describe('PLANEJAFÁCIL — Matriz dos 7 Perfis, Navegação Departamental & Governança', () => {
-  it('1. Deve definir exatamente os 7 perfis da loja parceira e mapeá-los como perfis de lojista', () => {
+describe('PLANEJAFÁCIL — Matriz dos 8 Perfis, Navegação Departamental & Governança', () => {
+  it('1. Deve definir exatamente os 8 perfis da loja parceira e mapeá-los como perfis de lojista', () => {
     expect(STORE_ROLES).toEqual([
       'store_owner',
       'store_manager',
@@ -21,6 +21,7 @@ describe('PLANEJAFÁCIL — Matriz dos 7 Perfis, Navegação Departamental & Gov
       'store_after_sales',
       'store_hr',
       'store_projects',
+      'store_purchasing',
       'store_assembler',
     ]);
 

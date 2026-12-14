@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { STORE_ID_TO_TENANT_UUID, TENANT_UUID_TO_STORE_ID } from './crmService';
+import type { StoreUserRole } from '../types';
 
 export interface AuthenticatedUserContext {
   userId: string;
@@ -7,7 +8,7 @@ export interface AuthenticatedUserContext {
   cpf?: string;
   tenantId: string | null;
   storeId: string;
-  role: 'platform_admin' | 'store_owner' | 'store_manager' | 'store_operator' | 'store_after_sales' | 'store_hr' | 'store_projects' | 'store_assembler' | 'consumer';
+  role: 'platform_admin' | StoreUserRole | 'consumer';
   fullName: string;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -309,13 +310,13 @@ export async function listStoreUsers(tenantId: string): Promise<StoreUserSummary
 }
 
 /**
- * Cria um usuário adicional para uma loja (qualquer um dos 7 perfis da loja)
+ * Cria um usuário adicional para uma loja (qualquer um dos 8 perfis da loja)
  */
 export async function createStoreUser(params: {
   tenantId: string;
   email: string;
   fullName: string;
-  role?: 'store_owner' | 'store_manager' | 'store_operator' | 'store_after_sales' | 'store_hr' | 'store_projects' | 'store_assembler';
+  role?: StoreUserRole;
   tempPassword?: string;
   mustChangePassword?: boolean;
   allowExtra?: boolean;

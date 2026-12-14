@@ -75,6 +75,12 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
   const [commissionMode, setCommissionMode] = useState<CommissionMode>('tiered');
   const [commissionBase, setCommissionBase] = useState<CommissionBase>('net');
   const [commissionTiers, setCommissionTiers] = useState<CommissionTier[]>(DEFAULT_COMMISSION_TIERS.map(t => ({ ...t })));
+  const [useCustomManagerTiers, setUseCustomManagerTiers] = useState<boolean>(false);
+  const [managerCommissionTiers, setManagerCommissionTiers] = useState<CommissionTier[]>([
+    { min: 0, max: 199999.99, rate: 0.5 },
+    { min: 200000, max: 299999.99, rate: 1.0 },
+    { min: 300000, max: null, rate: 1.5 },
+  ]);
   const [isSavingCommissionRules, setIsSavingCommissionRules] = useState(false);
 
   // Financeiras e Acréscimos Percentuais
@@ -133,6 +139,12 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
       setCommissionMode(settings.commission_mode === 'fixed' ? 'fixed' : 'tiered');
       setCommissionBase(settings.commission_base === 'gross' ? 'gross' : 'net');
       setCommissionTiers(settings.commission_tiers && settings.commission_tiers.length > 0 ? settings.commission_tiers.map(t => ({ ...t })) : DEFAULT_COMMISSION_TIERS.map(t => ({ ...t })));
+      if (settings.manager_commission_tiers && settings.manager_commission_tiers.length > 0) {
+        setUseCustomManagerTiers(true);
+        setManagerCommissionTiers(settings.manager_commission_tiers.map(t => ({ ...t })));
+      } else {
+        setUseCustomManagerTiers(false);
+      }
       setPartners(partnersList);
       setContractTemplate(template);
     } catch (err: any) {
@@ -310,12 +322,23 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
         }))
         .sort((a, b) => a.min - b.min);
 
+      const normalizedManagerTiers = useCustomManagerTiers
+        ? [...managerCommissionTiers]
+            .map((t) => ({
+              min: Math.max(0, Number(t.min) || 0),
+              max: t.max === null || t.max === undefined || Number.isNaN(Number(t.max)) ? null : Math.max(0, Number(t.max)),
+              rate: Math.max(0, Number(t.rate) || 0),
+            }))
+            .sort((a, b) => a.min - b.min)
+        : null;
+
       const payload: StoreCommercialSettings = {
         ...commercialSettings,
         tenant_id: tenantId,
         commission_mode: commissionMode,
         commission_base: commissionBase,
         commission_tiers: normalizedTiers,
+        manager_commission_tiers: normalizedManagerTiers,
       };
 
       const res = await saveStoreCommercialSettings(payload);
@@ -323,6 +346,7 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
 
       setCommercialSettings(payload);
       setCommissionTiers(normalizedTiers);
+      if (normalizedManagerTiers) setManagerCommissionTiers(normalizedManagerTiers);
       showToast('Regras e faixas de comissão salvas com sucesso!');
     } catch (err: any) {
       showToast(err.message || 'Erro ao salvar regras de comissão.', 'error');
@@ -874,6 +898,118 @@ export const MerchantSettingsView: React.FC<MerchantSettingsViewProps> = ({ tena
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {commissionMode === 'tiered' && (
+            <div className="pt-4 border-t border-slate-100 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-black uppercase text-slate-800 block">
+                    Tabela de Faixas do Gerente (sobre o Total da Loja)
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Opcional: defina faixas próprias para o Gerente sobre o faturamento total da loja (caso seja diferente da tabela dos vendedores).
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    disabled={!isOwnerOrManager || isSavingCommissionRules}
+                    checked={useCustomManagerTiers}
+                    onChange={(e) => setUseCustomManagerTiers(e.target.checked)}
+                    className="w-4 h-4 accent-[#439346] rounded cursor-pointer"
+                  />
+                  <span>Usar tabela específica para Gerente</span>
+                </label>
+              </div>
+
+              {useCustomManagerTiers && (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase text-slate-500">
+                      Faixas de Faturamento Total da Loja (Gerente)
+                    </span>
+                    {isOwnerOrManager && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const last = managerCommissionTiers[managerCommissionTiers.length - 1];
+                          const nextMin = last ? (last.max !== null && last.max !== undefined ? Math.ceil(last.max + 0.01) : last.min + 50000) : 0;
+                          setManagerCommissionTiers(prev => [...prev, { min: nextMin, max: null, rate: last ? Number((last.rate + 0.5).toFixed(2)) : 1.0 }]);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1 hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Nova Faixa Gerente</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {managerCommissionTiers.map((tier, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded-xl border border-slate-200">
+                      <div className="col-span-4">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          disabled={!isOwnerOrManager || isSavingCommissionRules}
+                          value={tier.min}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value) || 0;
+                            setManagerCommissionTiers(prev => prev.map((it, i) => i === idx ? { ...it, min: val } : it));
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                        />
+                      </div>
+                      <div className="col-span-4">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="Sem limite"
+                          disabled={!isOwnerOrManager || isSavingCommissionRules}
+                          value={tier.max === null || tier.max === undefined ? '' : tier.max}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const val = raw === '' ? null : (parseFloat(raw) || 0);
+                            setManagerCommissionTiers(prev => prev.map((it, i) => i === idx ? { ...it, max: val } : it));
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                        />
+                      </div>
+                      <div className="col-span-3 relative">
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          max="100"
+                          disabled={!isOwnerOrManager || isSavingCommissionRules}
+                          value={tier.rate}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value) || 0;
+                            setManagerCommissionTiers(prev => prev.map((it, i) => i === idx ? { ...it, rate: val } : it));
+                          }}
+                          className="w-full px-2.5 py-1.5 pr-6 rounded-lg border border-slate-300 bg-white text-xs font-black text-emerald-700"
+                        />
+                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">%</span>
+                      </div>
+                      <div className="col-span-1 flex justify-end">
+                        {isOwnerOrManager && managerCommissionTiers.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setManagerCommissionTiers(prev => prev.filter((_, i) => i !== idx))}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Remover faixa do gerente"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
