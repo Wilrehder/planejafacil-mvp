@@ -1384,7 +1384,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0">
-                {order.currentStage !== 'concluido' ? (
+                {order.currentStage !== 'concluido' && perms.canAdvanceOrderStages ? (
                   <button
                     onClick={() => {
                       setSelectedStageIndex(currentStageIndex);
@@ -1614,7 +1614,21 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
               )}
             </div>
 
+            {/* BLOQUEIO DE LEITURA PARA PERFIS SEM PERMISSÃO DE AVANÇO DE ETAPA */}
+            {!perms.canAdvanceOrderStages && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Modo Consulta: seu perfil visualiza o andamento e documentos do pedido, mas não possui permissão para avançar etapas operacionais.
+                </span>
+              </div>
+            )}
+
             {/* SELEÇÃO DO FORMULÁRIO OPERACIONAL */}
+            <fieldset
+              disabled={!perms.canAdvanceOrderStages}
+              className={!perms.canAdvanceOrderStages ? 'opacity-65 pointer-events-none select-none space-y-5' : 'contents'}
+            >
 
             {/* ETAPA 1: FORMALIZAÇÃO */}
             {selectedStageIndex === 0 && (
@@ -2064,6 +2078,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({ order, onBack,
                 </div>
               </div>
             )}
+            </fieldset>
 
           </div>
 

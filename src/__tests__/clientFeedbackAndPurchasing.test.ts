@@ -98,16 +98,19 @@ describe('PLANEJAFÁCIL — Módulo Gerente de Compras, Correções Comerciais &
     expect(totalCost).toBe(9750);
   });
 
-  it('4. Migrations 46-49 preservam RLS multi-tenant, isolam CRM B2C e mantêm Contrato 5 no ERP', () => {
+  it('4. Migrations 46-50 preservam RLS multi-tenant, isolam CRM B2C e mantêm Contrato 5 no ERP', () => {
     const m46 = readMigration('20261214000046');
     const m47 = readMigration('20261214000047');
     const m48 = readMigration('20261214000048');
     const m49 = readMigration('20261214000049');
+    const m50 = readMigration('20261214000050');
 
     // RLS e store_purchasing
     expect(m46).toContain('CREATE TABLE IF NOT EXISTS public.factory_purchase_orders');
     expect(m46).toContain('ENABLE ROW LEVEL SECURITY');
     expect(m46).toContain('store_purchasing');
+    expect(m50).toContain('CREATE OR REPLACE FUNCTION public.admin_create_store_user');
+    expect(m50).toContain("'store_purchasing'");
 
     // Bloqueio do store_manager para gerenciar ranking
     expect(m47).toContain('CREATE OR REPLACE FUNCTION public.store_toggle_ranking_participant');
